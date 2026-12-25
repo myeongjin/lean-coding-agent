@@ -7,7 +7,7 @@ import { compareOne, type Comparison, formatComparison, loadBindings } from "../
 import { formatVerify, type Mode, Project, type VerifyResult } from "../project.ts";
 import { run, sandboxAvailable, scratchDir, wrapShell } from "../sandbox.ts";
 import { blockedWrite, destructive, inside, looksBlocked, policyFor, readOnlyCommand } from "./guardrails.ts";
-import { systemRules } from "./prompt.ts";
+import { SPEC_FAILED, systemRules } from "./prompt.ts";
 
 const MSG = "lean-agent"; // 모델에도 보내는 알림과 보고
 const VIEW = "lean-agent-view"; // 화면에만 보이는 것
@@ -47,6 +47,10 @@ export default function leanAgent(pi: ExtensionAPI) {
 	let mode: Mode = "off";
 	/** build 모드에 들어올 때의 Specification·Verification 지문 */
 	let locked: string | undefined;
+	/** spec 모드에서 마지막으로 검증한 Specification·Verification 지문 */
+	let specSeen = "";
+	/** 이번 사용자 입력에서 검증 실패를 이미 모델에 돌려줬는지. 한 번만 돌려준다 */
+	let specReturned = false;
 	let retries = 0;
 	let compareNudged = false;
 	/** 이번 응답에서 파일을 고치거나 명령을 실행했는지 */
@@ -94,6 +98,8 @@ export default function leanAgent(pi: ExtensionAPI) {
 			}
 			if (!sandboxAvailable()) ctx.ui.notify("이 운영체제에서는 샌드박스를 쓸 수 없습니다. spec 모드에서는 읽기 전용 명령만 허용합니다.", "warning");
 		}
+		specReturned = false;
+		specSeen = project.fingerprint(["Specification", "Verification"]);
 		if (mode === "build") locked = project.fingerprint(["Specification", "Verification"]);
 		refreshStatus(ctx);
 	}
@@ -121,6 +127,7 @@ export default function leanAgent(pi: ExtensionAPI) {
 		if (event.source !== "extension") {
 			retries = 0;
 			compareNudged = false;
+			specReturned = false;
 		}
 		return { action: "continue" as const };
 	});
@@ -232,11 +239,17 @@ export default function leanAgent(pi: ExtensionAPI) {
 		touched = false;
 
 		if (mode === "spec") {
-			// 검증에 실패해도 이어 가지 않는다. 결과만 알린다
+			// Specification이나 Verification이 바뀐 뒤 실패하면 한 번만 모델에 돌려줘 증명을 고치거나 요약하게 한다. 그 밖에는 알리기만 한다
+			const specFp = project.fingerprint(["Specification", "Verification"]);
+			const changed = specFp !== specSeen;
+			specSeen = specFp;
 			const fp = project.fingerprint();
 			const r = await verify("spec");
 			refreshStatus(ctx);
-			if (!r.ok && reported !== fp) say(formatVerify(r), false);
+			if (!r.ok && changed && !specReturned) {
+				specReturned = true;
+				say(`${formatVerify(r)}\n\n${SPEC_FAILED}`, true);
+			} else if (!r.ok && reported !== fp) say(formatVerify(r), false);
 			reported = fp;
 			return;
 		}

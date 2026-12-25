@@ -62,6 +62,13 @@ const BUILD = `
 - 증명을 통과시키려고 규칙이나 목표를 바꿀 수 없다. 규칙이나 목표가 틀렸다고 판단되면 멈추고, 이유를 설명한 뒤 사용자에게 spec 모드로 돌아가 달라고 한다.
 - "증명됨"은 Lean 파일에만 쓴다. 실제 코드에는 "14개 입력에서 일치"처럼 확인한 범위를 쓴다.`;
 
+/** spec 모드에서 검증 실패를 모델에 돌려줄 때 로그 뒤에 붙이는 지시 */
+export const SPEC_FAILED = `Specification.lean이나 Verification.lean이 바뀐 뒤 검증에 실패했습니다.
+- 증명이 없거나 틀린 것이면 Workspace.lean을 고치고 lean_verify로 확인하세요.
+- Specification.lean과 Verification.lean은 문법, 타입, 정해진 꼴의 오류만 고치세요. 규칙이나 목표의 뜻은 바꾸지 마세요.
+- 그래도 실패하거나 규칙과 목표가 충돌하면 멈추고 사용자에게 짧게 요약하세요: 어느 목표가, 왜 실패했는지(반례가 있으면 함께), 사용자가 무엇을 정해야 하는지. 로그를 그대로 옮기지 말고, 증명을 못 찾은 것과 반례가 있는 것을 구분하세요. 이미 설명한 내용은 되풀이하지 마세요.
+- 고쳐서 통과했으면 무엇을 고쳤는지 한두 문장으로 알리세요.`;
+
 const MAX_FILE = 20_000;
 
 export function systemRules(mode: Mode, project: Project): string {

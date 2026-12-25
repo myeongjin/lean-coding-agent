@@ -41,7 +41,7 @@ Lean Agent는 터미널 코딩 에이전트 pi에 얹는 확장이다. 대화하
 모드는 세 가지이고 Shift+Tab으로 바꾼다.
 
 1. **off**: Lean 관련 처리를 하지 않는다. pi를 그대로 쓴다.
-2. **spec**: 사용자의 말을 `Specification.lean`과 `Verification.lean`에 옮기고, `Workspace.lean`에서 증명을 시도한다. 검증에 실패해도 계속할 수 있다.
+2. **spec**: 사용자의 말을 `Specification.lean`과 `Verification.lean`에 옮기고, `Workspace.lean`에서 증명을 시도한다. 두 파일이 바뀐 뒤 검증에 실패하면 에이전트가 증명을 한 번 고쳐 보고, 그래도 안 되면 원인을 요약해 알린다. 실패한 채로도 대화를 계속할 수 있다.
 3. **build**: `Workspace.lean`과 `Application.lean`을 고쳐 검증을 통과시키고, 실제 코드를 쓴 뒤 `Application.lean`과 결과를 비교한다. 검증은 최대 5번 다시 시도한다.
 
 기록은 이 Lean 파일들이 전부다. 항목별 출처, 상태, 변경 이력을 따로 쌓지 않는다. 이력은 git이 맡는다.
@@ -235,7 +235,7 @@ pub fn locked(role: Role, failures: u32) -> bool {
 | 모드 | Lean 파일 | 검증 |
 |---|---|---|
 | off | 고치지 않는다 | 하지 않는다 |
-| spec | `Specification.lean`, `Verification.lean`, `Workspace.lean` | 실패해도 계속한다. 실패한 내용은 알린다 |
+| spec | `Specification.lean`, `Verification.lean`, `Workspace.lean` | 실패하면 증명을 한 번 고쳐 보고, 안 되면 요약해 알린다. 실패해도 계속할 수 있다 |
 | build | `Workspace.lean`, `Application.lean` | 성공할 때까지 최대 5번 다시 시도한다 |
 
 시작은 off다. Shift+Tab을 누를 때마다 off → spec → build 순으로 바뀐다. 모드는 이 키로만 바뀌고, 에이전트가 스스로 바꾸지 않는다. "개발해줘"라는 말을 들으면 에이전트는 build 모드로 바꿔 달라고 안내한다. pi에서 이 키는 원래 thinking level을 바꾸는 키인데, 이 확장이 덮어쓴다. pi는 확장이 이 키를 단축키로 등록하는 것을 막으므로, 입력창을 감싸 키 입력을 먼저 받는 방식으로 구현한다.
@@ -494,7 +494,7 @@ Lean 파일은 프로젝트의 `.lean-agent/` 아래에 Lake 프로젝트로 둔
 
 | 모드 | 답을 마쳤을 때 검증에 실패하면 |
 |---|---|
-| spec | 실패 내용을 알리고 멈춘다 |
+| spec | `Specification.lean`이나 `Verification.lean`이 바뀌었으면 실패 로그를 모델에게 돌려준다. 모델은 `Workspace.lean`의 증명을 고쳐 보고, 안 되면 원인을 요약해 알린다. 사용자 메시지마다 한 번만 한다. 두 파일이 그대로면 로그만 보여 주고 멈춘다 |
 | build | 실패 로그를 모델에게 돌려주고 다시 시도하게 한다. 5번을 넘으면 멈추고 보고한다 |
 
 Lean 파일을 빌드하면 그 안의 코드가 실행될 수 있으므로, `lake`는 샌드박스 안에서 돌린다. 빌드 산출물 폴더에만 쓸 수 있고 네트워크는 막는다.

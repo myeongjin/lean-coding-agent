@@ -111,18 +111,39 @@ test("spec: bash도 같은 범위에만 쓸 수 있다", { skip: !sandboxAvailab
 	assert.match(project.read("Workspace"), /-- x/);
 });
 
-test("spec: 검증에 실패하면 알리기만 하고 이어 가지 않는다", async () => {
+test("spec: 규칙이나 목표가 바뀐 뒤 검증에 실패하면 모델에 한 번만 돌려준다", async () => {
 	put(project, { Specification: SPEC_ALL, Workspace: WORKSPACE, Verification: VERIFICATION });
 	await end();
 	assert.equal(sent.length, 1);
-	assert.equal(sent[0].trigger, false);
-	assert.match(sent[0].content, /검증 실패[\s\S]*Workspace\.lean[\s\S]*unsolved goals/);
+	assert.equal(sent[0].trigger, true);
+	assert.match(sent[0].content, /검증 실패[\s\S]*Workspace\.lean[\s\S]*unsolved goals[\s\S]*요약하세요/);
 	assert.match(status, /목표 3 · 검증 실패/);
 	await end();
 	assert.equal(sent.length, 1, "바뀐 것이 없으면 다시 알리지 않는다");
-	put(project, { Specification: SPEC });
+
+	// 이어진 응답에서 규칙을 또 고쳐도 다시 돌려주지 않는다
+	put(project, { Specification: SPEC_ALL + "\n-- 고침\n" });
 	await end();
-	assert.equal(sent.length, 1);
+	assert.equal(sent.length, 2);
+	assert.equal(sent[1].trigger, false);
+
+	// 새 메시지 뒤에 Workspace만 바뀌면 알리기만 한다
+	await emit("input", { source: "user" });
+	put(project, { Workspace: WORKSPACE + "\n-- 고침\n" });
+	await end();
+	assert.equal(sent.length, 3);
+	assert.equal(sent[2].trigger, false);
+
+	// 새 메시지 뒤에 목표가 바뀌면 다시 돌려준다
+	await emit("input", { source: "user" });
+	put(project, { Verification: VERIFICATION + "\n-- 고침\n" });
+	await end();
+	assert.equal(sent.length, 4);
+	assert.equal(sent[3].trigger, true);
+
+	put(project, { Specification: SPEC, Workspace: WORKSPACE, Verification: VERIFICATION });
+	await end();
+	assert.equal(sent.length, 4, "통과하면 상태 줄에만 표시한다");
 	assert.match(status, /목표 3 · 검증 통과/);
 });
 
