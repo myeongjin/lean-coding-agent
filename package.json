@@ -1,6 +1,6 @@
 {
   "name": "lean-agent",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "대화를 Lean으로 정리하면서 일하는 pi 확장",

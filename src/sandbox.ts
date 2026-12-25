@@ -1,4 +1,5 @@
 // 운영체제 샌드박스. macOS는 sandbox-exec을 쓴다. 다른 OS에서는 지원하지 않는다고 알린다.
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +12,8 @@ export type SandboxPolicy = {
 	denyWrite?: string[];
 	/** denyWrite 안에서 다시 허용할 폴더 */
 	allowWrite?: string[];
+	/** 무엇보다 나중에 적용해 쓰기를 막을 파일이나 폴더 */
+	finalDeny?: string[];
 	network?: boolean;
 };
 
@@ -42,6 +45,7 @@ export function profile(policy: SandboxPolicy): string {
 	for (const w of policy.write) lines.push(`(allow file-write* (subpath ${q(w)}))`);
 	for (const d of policy.denyWrite ?? []) lines.push(`(deny file-write* (subpath ${q(d)}))`);
 	for (const a of policy.allowWrite ?? []) lines.push(`(allow file-write* (subpath ${q(a)}))`);
+	for (const d of policy.finalDeny ?? []) lines.push(`(deny file-write* (subpath ${q(d)}))`);
 	return lines.join("\n") + "\n";
 }
 
@@ -71,4 +75,32 @@ export function scratchDir(): string {
 	const dir = join(tmpdir(), "lean-agent-scratch");
 	mkdirSync(dir, { recursive: true });
 	return dir;
+}
+
+export type RunResult = { code: number; stdout: string; stderr: string };
+
+/** argv를 실행한다. policy가 있고 샌드박스를 쓸 수 있으면 그 안에서 돈다. */
+export function run(argv: string[], opts: { cwd: string; policy?: SandboxPolicy; stdin?: string; timeoutMs?: number }): Promise<RunResult> {
+	const full = opts.policy ? wrap(opts.policy, argv) : argv;
+	return new Promise((res) => {
+		const child = spawn(full[0], full.slice(1), { cwd: opts.cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, TMPDIR: scratchDir() } });
+		let stdout = "";
+		let stderr = "";
+		const timer = setTimeout(() => {
+			stderr += "\n시간 초과";
+			child.kill("SIGKILL");
+		}, opts.timeoutMs ?? 180_000);
+		child.stdout.on("data", (d) => (stdout += d));
+		child.stderr.on("data", (d) => (stderr += d));
+		child.on("error", (e) => {
+			clearTimeout(timer);
+			res({ code: 127, stdout, stderr: stderr + String(e) });
+		});
+		child.on("close", (code) => {
+			clearTimeout(timer);
+			res({ code: code ?? 1, stdout, stderr });
+		});
+		child.stdin.on("error", () => {});
+		child.stdin.end(opts.stdin ?? "");
+	});
 }

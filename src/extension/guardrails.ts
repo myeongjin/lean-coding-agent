@@ -1,46 +1,9 @@
-// 도구 실행의 안전장치: 실행 기록, 샌드박스 정책, 위험한 명령 가려내기. pi에 의존하지 않는다.
-import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+// 도구 실행의 안전장치: 모드별 수정 범위, 샌드박스 정책, 위험한 명령 가려내기. pi에 의존하지 않는다.
+import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import type { Phase } from "../engine/engine.ts";
-import { type SandboxPolicy, sandboxAvailable, scratchDir, wrap } from "../sandbox.ts";
-
-// ---------- 실행 기록 ----------
-
-export class Runs {
-	private dir: string;
-	private file: string;
-	private ids = new Set<string>();
-
-	constructor(root: string) {
-		this.dir = join(root, ".lean-agent", "runs");
-		this.file = join(this.dir, "runs.jsonl");
-		if (existsSync(this.file)) {
-			for (const line of readFileSync(this.file, "utf8").split("\n")) {
-				if (!line.trim()) continue;
-				try {
-					this.ids.add(JSON.parse(line).id);
-				} catch {}
-			}
-		}
-	}
-
-	record(run: { command: string; exitCode: number; output: string; workspace: string }): string {
-		mkdirSync(join(this.dir, "outputs"), { recursive: true });
-		const id = `r${this.ids.size + 1}`;
-		const hash = createHash("sha256").update(run.output).digest("hex").slice(0, 16);
-		writeFileSync(join(this.dir, "outputs", hash), run.output);
-		appendFileSync(this.file, JSON.stringify({ id, command: run.command, exitCode: run.exitCode, output: hash, workspace: run.workspace, ts: new Date().toISOString() }) + "\n");
-		this.ids.add(id);
-		return id;
-	}
-
-	exists(id: string): boolean {
-		return this.ids.has(id);
-	}
-}
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { EDITABLE, FILES, type LeanFile, type Mode } from "../project.ts";
+import { type SandboxPolicy, scratchDir } from "../sandbox.ts";
 
 // ---------- 경로 ----------
 
@@ -65,27 +28,43 @@ export function inside(root: string, path: string): boolean {
 	return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
-/** 에이전트가 직접 고칠 수 없는 곳: 원장 원본, 실행 기록, 설정 */
-export function protectedPath(root: string, path: string): boolean {
+/** write·edit 도구로 이 경로를 고칠 수 없으면 이유를 돌려준다. verified는 목표가 모두 증명됐는지 */
+export function blockedWrite(root: string, mode: Mode, verified: boolean, path: string): string | undefined {
+	if (mode === "manual") return undefined;
 	const la = join(root, ".lean-agent");
-	if (!inside(la, path)) return false;
-	return !inside(join(la, "ledger", "bindings"), path);
+	if (inside(la, path)) {
+		const rel = relative(canon(la), canon(path));
+		const file = FILES.find((f) => rel === `${f}.lean`);
+		if (file) {
+			if (EDITABLE[mode].includes(file)) return undefined;
+			return mode === "plan"
+				? `Plan 모드에서는 ${file}.lean을 고칠 수 없습니다. ${EDITABLE.plan.map((f) => `${f}.lean`).join(", ")}만 고칠 수 있습니다.`
+				: `Code 모드에서는 ${file}.lean이 잠겨 있습니다. 규칙이나 목표가 틀렸다면 멈추고, 사용자에게 Plan 모드로 돌아가 달라고 하세요.`;
+		}
+		if (mode === "code" && (rel === "compare.json" || rel.startsWith(`compare${sep}`))) return undefined;
+		return ".lean-agent/ 안에서는 정해진 Lean 파일만 고칠 수 있습니다 (Code 모드에서는 compare.json과 compare/ 아래도 가능).";
+	}
+	if (mode === "plan") return "Plan 모드에서는 실제 코드를 고치지 않습니다. 사용자가 Shift+Tab으로 Code 모드로 바꿔야 합니다.";
+	if (!verified) return "실제 코드는 Verification.lean의 목표가 모두 증명된 뒤에만 고칠 수 있습니다. Workspace.lean에서 증명을 먼저 마치세요.";
+	return undefined;
 }
 
 // ---------- 샌드박스 정책 ----------
 
-/** 빌드 산출물 폴더. 대화 단계에서도 테스트를 돌릴 수 있게 쓰기를 허용한다 */
+/** 빌드 산출물 폴더. 실제 코드를 못 고치는 동안에도 테스트를 돌릴 수 있게 쓰기를 허용한다 */
 const BUILD_DIRS = ["target", "build", "dist", ".lake", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".gradle", "out"];
 const CACHE_DIRS = [".cargo", ".npm", ".cache", ".rustup", "Library/Caches", ".gradle", ".m2", "go/pkg"];
 
-export function policyFor(root: string, phase: Phase, opts: { network?: boolean; extraWrite?: string[] } = {}): SandboxPolicy {
+/** bash의 쓰기 범위. blockedWrite와 같은 규칙을 폴더 단위로 건다 */
+export function policyFor(root: string, mode: "plan" | "code", verified: boolean, opts: { network?: boolean } = {}): SandboxPolicy {
 	const la = join(root, ".lean-agent");
-	const base = [scratchDir(), tmpdir(), "/private/tmp", ...CACHE_DIRS.map((d) => join(homedir(), d)), ...(opts.extraWrite ?? [])];
-	if (phase === "develop") {
-		return { write: [root, ...base], denyWrite: [la], allowWrite: [join(la, "ledger", "bindings")], network: opts.network };
-	}
-	// 프로젝트가 임시 폴더 아래에 있어도 소스는 못 쓰게, 작업 폴더를 막고 빌드 산출물만 다시 연다
-	return { write: base, denyWrite: [root], allowWrite: BUILD_DIRS.map((d) => join(root, d)), network: opts.network };
+	const lean = (f: LeanFile) => join(la, `${f}.lean`);
+	const config = [join(la, "lakefile.toml"), join(la, "lean-toolchain")];
+	const base = [scratchDir(), tmpdir(), "/private/tmp", ...CACHE_DIRS.map((d) => join(homedir(), d))];
+	const locked = FILES.filter((f) => !EDITABLE[mode].includes(f)).map(lean);
+	if (mode === "code" && verified) return { write: [root, ...base], finalDeny: [...locked, ...config], network: opts.network };
+	// 프로젝트가 임시 폴더 아래에 있어도 소스는 못 쓰게, 작업 폴더를 막고 필요한 곳만 다시 연다
+	return { write: base, denyWrite: [root], allowWrite: [...BUILD_DIRS.map((d) => join(root, d)), la], finalDeny: [...locked, ...config], network: opts.network };
 }
 
 // ---------- 명령 분류 ----------
@@ -132,31 +111,4 @@ export function readOnlyCommand(command: string): boolean {
 /** 샌드박스가 막았을 법한 출력인지 */
 export function looksBlocked(output: string): boolean {
 	return /Operation not permitted|Could not resolve host|Network is unreachable|getaddrinfo|EPERM|ENOTFOUND|EAI_AGAIN|sandbox-exec|Temporary failure in name resolution/i.test(output);
-}
-
-// ---------- 비교 명령 실행 ----------
-
-export function runSandboxed(root: string, policy: SandboxPolicy, command: string, stdin: string, timeoutMs = 120_000): Promise<{ code: number; stdout: string; stderr: string }> {
-	const argv = sandboxAvailable() ? wrap(policy, ["/bin/bash", "-c", command]) : ["/bin/bash", "-c", command];
-	return new Promise((res) => {
-		const child = spawn(argv[0], argv.slice(1), { cwd: root, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, TMPDIR: scratchDir() } });
-		let stdout = "";
-		let stderr = "";
-		const timer = setTimeout(() => {
-			stderr += "\n시간 초과";
-			child.kill("SIGKILL");
-		}, timeoutMs);
-		child.stdout.on("data", (d) => (stdout += d));
-		child.stderr.on("data", (d) => (stderr += d));
-		child.on("error", (e) => {
-			clearTimeout(timer);
-			res({ code: 127, stdout, stderr: stderr + String(e) });
-		});
-		child.on("close", (code) => {
-			clearTimeout(timer);
-			res({ code: code ?? 1, stdout, stderr });
-		});
-		child.stdin.on("error", () => {});
-		child.stdin.end(stdin);
-	});
 }

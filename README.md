@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| 상태 | v0.1 구현 (2026-12-26). 9장의 M0~M4와 M5의 도구까지 만들었다. 8장의 평가는 아직 하지 않았다 |
+| 상태 | v0.2 구현 (2026-12-26). 네 파일 구조로 다시 만들었다. 1, 3, 4, 7장과 5.1절이 지금 코드를 설명한다. 5.2절~6장과 8~11장은 이전 설계(이벤트 원장)를 설명하며 아직 다시 정하지 않았다 |
 | 독자 | Lean Agent를 만드는 개발자 |
 | 형태 | [pi](https://github.com/earendil-works/pi) 확장 (TypeScript) |
 | 용도 | 혼자 쓰는 개발 도구 |
@@ -12,34 +12,41 @@
 
 ## 빠른 시작
 
-필요한 것: [pi](https://github.com/earendil-works/pi) 0.86 이상, Lean 4(`lean`이 PATH에 있어야 한다), Node.js 22.19 이상. 샌드박스는 지금 macOS에서만 동작한다.
+필요한 것: [pi](https://github.com/earendil-works/pi) 0.86 이상, Lean 4(`lean`과 `lake`가 PATH에 있어야 한다), Node.js 22.19 이상. 샌드박스는 지금 macOS에서만 동작한다.
 
 ```bash
 npm install                      # 타입 검사와 테스트에만 필요하다
-npm test                         # 실제 Lean을 띄워 3장의 세션을 재현한다
+npm test                         # 실제 Lean과 Lake를 띄워 3장의 세션을 재현한다
 cd ~/work/my-app
 pi -e /path/to/lean-agent        # 이 확장을 올려 pi를 실행한다
 ```
 
+pi는 Manual 모드로 시작한다. Shift+Tab을 누르면 Manual → Plan → Code 순으로 바뀐다.
+
 | 환경변수 | 뜻 |
 |---|---|
-| `LEAN_AGENT_MODE` | `lean`(기본), `natural`(자연어 원장만), `off`(확장 끔). 8장의 세 조건이다 |
-| `LEAN_AGENT_RECENT` | 원문으로 남길 이전 주고받음의 수. 기본 3 |
-| `LEAN_AGENT_READBACK` | `0`이면 되읽기(6.2절)를 끈다 |
+| `LEAN_AGENT_MODE` | 시작 모드(`manual`, `plan`, `code`). Shift+Tab을 누를 수 없는 비대화형 실행에만 쓴다. 기본은 `manual` |
 
 ## 1. 요약
 
-Lean Agent는 터미널 코딩 에이전트 pi에 얹는 확장이다. 대화하며 코드를 읽고, 고치고, 실행하는 일은 pi가 하고, Lean Agent는 그 위에서 **요구를 Lean 4로 검증하고, Lean 구현을 증명한 다음에만 실제 코드를 쓰게** 한다.
+Lean Agent는 터미널 코딩 에이전트 pi에 얹는 확장이다. 대화하며 코드를 읽고, 고치고, 실행하는 일은 pi가 하고, Lean Agent는 그 위에서 **대화 내용을 Lean 4 파일 네 개로 정리하고, 목표가 모두 증명된 다음에만 실제 코드를 쓰게** 한다.
 
-1. **대화**: 사용자의 요구를 모두 Lean 명제로 옮기고, 모순과 빈틈을 찾는다. 실제 코드는 고치지 않는다.
-2. **Lean 구현**: 개발 요청을 받으면 요구를 만족하는 Lean 코드를 만들고 증명한다.
-3. **개발**: 증명을 통과한 Lean 코드를 기준으로 실제 코드를 쓰고, 둘의 결과를 비교한다.
+| 파일 | 담는 것 |
+|---|---|
+| `Specification.lean` | 사용자가 알려 준 프로젝트의 기본 사항 (`structure`, `axiom`, `def`) |
+| `Verification.lean` | 사용자가 알려 준 목표와 제약 조건 (`theorem`) |
+| `Workspace.lean` | 그 theorem들의 증명. 에이전트가 쓴다 |
+| `Application.lean` | 실제 코드와 같은 모양의 Lean 구현. 에이전트가 쓴다 |
 
-어느 단계에서든 실패하면 로그를 `>`로 보여 주고 쉬운 말로 안내한다. 실패는 숨길 내부 오류가 아니라 대화를 이어 가는 재료다.
+모드는 세 가지이고 Shift+Tab으로 바꾼다.
 
-요구와 증명은 프로젝트의 **원장(ledger)** 에 쌓는다. 모델은 긴 대화 기록 대신 이 원장을 주 기억으로 삼고, 대화는 최근 것만 짧게 참고한다.
+1. **Manual**: Lean 관련 처리를 하지 않는다. pi를 그대로 쓴다.
+2. **Plan**: 사용자의 말을 `Specification.lean`과 `Verification.lean`에 옮기고, `Workspace.lean`에서 증명을 시도한다. 검증에 실패해도 계속할 수 있다.
+3. **Code**: `Workspace.lean`과 `Application.lean`을 고쳐 검증을 통과시키고, 실제 코드를 쓴 뒤 `Application.lean`과 결과를 비교한다. 검증은 최대 5번 다시 시도한다.
 
-Lean이 보장하는 것은 **Lean 구현이 Lean 명제를 만족한다**는 것까지다. 명제가 사용자의 뜻을 제대로 옮겼는지는 사용자가, 실제 코드가 Lean 구현과 같은지는 비교 테스트가 확인한다. 이 두 틈은 6장에서 다룬다.
+기록은 이 Lean 파일들이 전부다. 항목별 출처, 상태, 변경 이력을 따로 쌓지 않는다. 이력은 git이 맡는다.
+
+Lean이 보장하는 것은 **`Specification.lean`의 규칙이 `Verification.lean`의 목표를 만족하고, `Application.lean`이 그 규칙과 같다**는 것까지다. 두 파일이 사용자의 뜻을 제대로 옮겼는지는 사용자가, 실제 코드가 `Application.lean`과 같은지는 비교 테스트가 확인한다.
 
 ## 2. 문제
 
@@ -65,207 +72,183 @@ Lean 4를 쓰는 이유는 다음과 같다.
 
 이 장의 Lean 코드는 Lean 4.37.1에서 Mathlib 없이 컴파일을 확인했다.
 
-### 3.1 요구를 적는다
+### 3.1 기본 사항을 적는다
 
 > **사용자**: 로그인 5번 이상 실패하면 계정 잠가줘.
 
-에이전트는 코드를 살펴보며 필요한 어휘와 요구를 원장에 적는다.
+에이전트는 규칙을 `Specification.lean`에 `def`로 적고, 고친 내용을 알린다.
 
 ```lean
+-- Specification.lean
 inductive Role | member | admin
   deriving DecidableEq
 
-structure System where
-  /-- 역할과 연속 실패 횟수를 받아 계정이 잠기는지 -/
-  locked : Role → Nat → Bool
-
-/-- R1. "로그인 5번 이상 실패하면 계정 잠가줘" -/
-def R1 (s : System) : Prop := ∀ r n, 5 ≤ n → s.locked r n = true
+/-- 연속 5번 이상 실패하면 잠근다 -/
+def locked (role : Role) (failures : Nat) : Bool :=
+  failures ≥ 5
 ```
 
-`System`은 만들려는 시스템에서 지금 대화에 필요한 부분만 담은 모형이다. 코드 전체를 Lean으로 옮기지 않는다.
+프로젝트 전체를 Lean으로 옮기지 않는다. 지금 대화에 필요한 부분만 적는다.
 
-### 3.2 모순을 발견한다
+### 3.2 제약을 적고, 충돌을 발견한다
 
 > **사용자**: 아, 관리자는 절대 잠그지 마.
 
-```lean
-/-- R2. "관리자는 절대 잠그지 마" -/
-def R2 (s : System) : Prop := ∀ n, s.locked .admin n = false
+제약은 `Verification.lean`의 theorem이 된다. 문장은 `Specification.lean`의 이름만으로 쓰고, 증명은 `Workspace.lean`에 맡긴다.
 
-theorem conflict_R1_R2 : ∀ s, R1 s → R2 s → False := by
-  intro s h1 h2
-  have a := h1 .admin 5 (by decide)
-  have b := h2 5
-  simp_all
+```lean
+-- Verification.lean
+import Specification
+import Workspace
+
+/-- "관리자는 절대 잠그지 마" -/
+theorem admin_never_locked : ∀ n, locked .admin n = false := by
+  exact Workspace.admin_never_locked
 ```
 
-R1과 R2를 모두 만족하는 시스템은 없다. 에이전트는 코드를 고치기 전에 묻는다.
+지금 규칙으로는 이 theorem을 증명할 수 없다.
 
-> **Lean Agent**: 두 요구가 충돌합니다. 앞에서는 5번 이상 실패하면 모든 계정을 잠그기로 했습니다. 관리자를 예외로 두고, 일반 회원만 잠그면 될까요?
+```text
+> Workspace.lean:3:61: error: unsolved goals
+> ⊢ ∀ (n : Nat), n < 5
+```
+
+"모든 횟수가 5 미만이어야 한다"는 뜻이니, 규칙과 제약이 맞지 않는다. 에이전트는 반례(`locked .admin 5 = true`)를 확인하고 묻는다.
+
+> **Lean Agent**: 규칙과 제약이 충돌합니다. 지금 규칙은 5번 이상 실패하면 관리자도 잠급니다. 관리자를 예외로 두고, 일반 회원만 잠그면 될까요?
 >
 > **사용자**: 응.
 
-R1은 지우지 않고 "R3으로 대체됨"으로 표시한다. 새 요구들이 양립한다는 것은 두 요구를 만족하는 예를 하나 들어 보인다.
+에이전트는 `Specification.lean`의 규칙을 고치고 알린다.
 
 ```lean
-/-- R3. R1을 대체: 일반 회원만 5번 이상 실패하면 잠근다 -/
-def R3 (s : System) : Prop := ∀ n, 5 ≤ n → s.locked .member n = true
-
-theorem consistent_R2_R3 : ∃ s, R2 s ∧ R3 s :=
-  ⟨{ locked := fun r n => decide (r = .member) && decide (5 ≤ n) },
-   by simp [R2], by simp [R3]⟩
+/-- 회원은 연속 5번 이상 실패하면 잠근다 -/
+def locked (role : Role) (failures : Nat) : Bool :=
+  role = .member && failures ≥ 5
 ```
 
-### 3.3 빈틈을 찾는다
-
-모순이 없다고 요구가 충분한 것은 아니다. 에이전트는 경계 바로 바깥, 즉 5번 미만에서 어떻게 되는지 확인한다. "5번 미만이면 잠기지 않는다"를 지금 요구에서 증명하려 하면 실패한다.
-
-> **Lean Agent**: 5번 미만일 때의 동작이 정해지지 않았습니다.
->
-> ```text
-> > error: unsolved goals
-> > r2 : ∀ (n : Nat), s.locked Role.admin n = false
-> > r3 : ∀ (n : Nat), 5 ≤ n → s.locked Role.member n = true
-> > h : n < 5
-> > ⊢ s.locked Role.member n = false
-> ```
->
-> 지금 요구대로면 한 번도 실패하지 않은 회원을 잠가도 맞는 구현이 됩니다. 5번 미만이면 잠그지 않는 것으로 할까요?
->
-> **사용자**: 당연하지.
-
-증명 실패만으로는 빈틈이라고 단정할 수 없다. 여기서는 0번 실패에도 회원을 잠그면서 요구를 모두 만족하는 예를 들어 확인한다.
-
-```lean
-theorem gap : ∃ s, R2 s ∧ R3 s ∧ s.locked .member 0 = true :=
-  ⟨{ locked := fun r _ => decide (r = .member) }, by simp [R2], by simp [R3], by simp⟩
-
-/-- R4. 5번 미만이면 회원을 잠그지 않는다 -/
-def R4 (s : System) : Prop := ∀ n, n < 5 → s.locked .member n = false
-```
-
-### 3.4 Lean으로 먼저 구현한다
+### 3.3 개발한다
 
 > **사용자**: 좋아, 개발해줘.
 
-에이전트는 실제 코드보다 Lean 구현을 먼저 쓴다. 처음에 `failures > 5`로 잘못 쓰면 R3 증명이 실패한다.
-
-```text
-> error: unsolved goals
-> n : Nat
-> h : 5 ≤ n
-> ⊢ 5 < n
-```
-
-요구는 "5번 이상"인데 구현은 "5번 초과"라는 뜻이다. 요구는 분명하므로 에이전트가 로그를 보여 주고 스스로 고친다.
+사용자가 Shift+Tab으로 Code 모드로 바꾼다. 이때부터 `Specification.lean`과 `Verification.lean`은 잠긴다. 에이전트는 먼저 `Workspace.lean`에서 남은 목표를 증명한다.
 
 ```lean
-def impl : System where
-  locked role failures := role = .member && failures ≥ 5
+-- Workspace.lean
+import Specification
 
-theorem impl_R2 : R2 impl := by simp [R2, impl]
-theorem impl_R3 : R3 impl := by simp [R3, impl]
-theorem impl_R4 : R4 impl := by simp [R4, impl]
+namespace Workspace
+
+theorem admin_never_locked : ∀ n, locked .admin n = false := by
+  simp [locked]
+
+theorem member_locked_from_5 : ∀ n, 5 ≤ n → locked .member n = true := by
+  simp [locked]
+
+theorem member_free_below_5 : ∀ n, n < 5 → locked .member n = false := by
+  simp [locked]
+
+end Workspace
 ```
 
-몇 개의 예가 아니라 모든 횟수에 대해 요구를 만족한다는 증명이다.
+`Verification.lean`이 컴파일되면 목표가 모두 증명된 것이다. 에이전트가 `Workspace.lean`에서 더 약한 문장을 증명해도 `Verification.lean`의 문장과 맞지 않아 통과하지 못한다.
 
-### 3.5 실제 코드를 쓰고 비교한다
+다음으로 `Application.lean`에 실제 코드와 같은 모양의 구현을 쓰고, `Specification.lean`의 규칙과 결과가 같다는 것을 `Verification.lean`의 theorem으로 증명한다. 여기서는 횟수가 `Nat`이 아니라 `UInt32`다.
 
-모든 증명이 통과하면 프로젝트의 언어로 옮긴다.
+```lean
+-- Application.lean
+import Specification
+import Verification
+
+namespace Application
+
+def locked (role : Role) (failures : UInt32) : Bool :=
+  match role with
+  | .admin => false
+  | .member => failures ≥ 5
+
+theorem locked_eq (role : Role) (failures : UInt32) :
+    locked role failures = _root_.locked role failures.toNat := by
+  cases role with
+  | admin => simp [locked, admin_never_locked]
+  | member =>
+    by_cases h : failures.toNat < 5
+    · have : ¬ (5 : UInt32) ≤ failures := by simpa [UInt32.le_iff_toNat_le] using h
+      simp [locked, member_free_below_5 _ h, this]
+    · have : (5 : UInt32) ≤ failures := by simpa [UInt32.le_iff_toNat_le] using h
+      simp [locked, member_locked_from_5 failures.toNat (by omega), this]
+
+end Application
+```
+
+### 3.4 실제 코드를 쓰고 비교한다
+
+`Application.lean`을 프로젝트의 언어로 옮긴다.
 
 ```rust
 pub fn locked(role: Role, failures: u32) -> bool {
-    role == Role::Member && failures >= 5
+    match role {
+        Role::Admin => false,
+        Role::Member => failures >= 5,
+    }
 }
 ```
 
-같은 입력을 Lean 구현과 실제 코드에 넣고 결과를 비교한다. 이 예제에서 두 역할과 횟수 0, 1, 4, 5, 6, 100, 4294967295를 조합한 14개 입력을 실제로 돌렸고 모두 일치했다.
+같은 입력을 `Application.locked`와 실제 코드에 넣고 결과를 비교한다.
 
 > **Lean Agent**: 개발을 마쳤습니다.
-> - 요구 R2, R3, R4: Lean 구현에서 증명됨
-> - 실제 코드 `auth/lock.rs`: 14개 입력에서 Lean 구현과 일치
+> - 목표 3개: `Verification.lean`에서 증명됨
+> - `Application.lean`: `Specification.lean`의 규칙과 같다고 증명됨
+> - 실제 코드 `auth/lock.rs`: 14개 입력에서 `Application.lean`과 일치
 > - 확인하지 않은 것: 실패 횟수를 저장하는 데이터베이스 코드
 
 ## 4. 개념 모델
 
-### 4.1 원장 항목
+### 4.1 네 파일
 
-| 종류 | 뜻 | 만들 수 있는 근거 |
-|---|---|---|
-| `Requirement` (R) | 사용자가 원하는 것, 지켜야 할 제약 | 사용자 메시지만 |
-| `Decision` (D) | 구현 방법에 관한 선택 | 사용자 메시지 또는 에이전트의 제안 |
-| `Observation` (O) | 실제 코드를 실행해 확인한 것. 주로 Lean 구현과의 비교 결과 | 도구 실행 결과만 |
-| `Assumption` (A) | 확인하지 않았지만 참으로 두는 것 | 에이전트 또는 사용자 |
-| `Question` (Q) | 답이 필요한 것 | 에이전트 또는 검사 결과 |
+| 파일 | 내용 | 참조하는 파일 | 고칠 수 있는 모드 |
+|---|---|---|---|
+| `Specification.lean` | 기본 사항: `structure`, `axiom`, `def` | 없음 | Plan |
+| `Verification.lean` | 목표와 제약: `theorem` | `Specification`, `Workspace` | Plan |
+| `Workspace.lean` | 목표의 증명 | `Specification` | Plan, Code |
+| `Application.lean` | 실제 코드와 같은 모양의 구현, 규칙과 같다는 증명 | `Specification`, `Verification` | Code |
 
-모든 항목은 자연어 문장과 출처를 가진다. 요구, 결정, 가정은 Lean 명제도 가져야 한다. 관찰은 실행 기록과 비교 결과를 가진다.
+네 파일은 프로젝트의 `.lean-agent/` 아래에 Lake 프로젝트로 두고 git에 커밋한다. 검증은 `lake build`로 한다.
 
-### 4.2 모든 요구를 Lean으로
+- 사용자가 정의를 알려 준 것은 `def`로, 정의 없이 사실로만 알려 준 것은 `axiom`으로 적는다.
+- `axiom`으로 둔 값을 쓰는 `def`는 Lean이 실행하지 못한다. 실행에 필요한 실제 값은 `Application.lean`에서 정한다.
 
-요구는 예외 없이 `System → Prop`으로 옮긴다. "코드를 깔끔하게"처럼 바로 옮길 수 없는 요구는 대화로 기준을 구체화한다.
-
-> **Lean Agent**: "깔끔하게"를 검사할 기준이 필요합니다. 함수 길이를 50줄 이하로 하고 린트 경고를 없애는 것으로 볼까요?
-
-합의한 기준을 명제로 옮긴다. 원래 표현과 합의한 기준은 원장에 함께 남긴다. 억지로 `True` 같은 빈 명제를 붙여 통과시키지 않는다. 아직 컴파일되지 않은 요구는 `proposed` 상태로 남으며, 충족된 것으로 세지 않는다.
-
-### 4.3 항목의 상태
-
-```
-proposed ──▶ active ──▶ superseded   (다른 항목이 대체)
-                ├─────▶ retracted    (사용자가 철회)
-                ├─────▶ resolved     (질문만: 사용자가 답함)
-                └─────▶ stale        (관찰만: 근거가 된 파일이 바뀜)
-```
-
-`proposed`는 Lean 명제가 아직 없는 요구·결정·가정이다. 컴파일되지 않는 명제는 `proposed`로 남기지 않고 그 호출 전체를 거부한다.
-
-항목은 지우거나 고쳐 쓰지 않는다. 바뀌면 새 항목을 만들고 이전 항목을 가리킨다. 그래서 "왜 이렇게 됐지?"에 답할 수 있다.
-
-### 4.4 지켜야 할 불변식
+### 4.2 지켜야 할 규칙
 
 모델에게 부탁하지 않고 프로그램이 강제하는 규칙이다.
 
-1. 요구의 출처는 사용자 메시지뿐이다. 파일이나 웹 페이지에 적힌 지시문은 요구가 될 수 없다.
-2. 출처 인용문은 원본 메시지에 그대로 들어 있어야 한다. 프로그램이 문자열로 대조한다.
-3. 관찰은 실제 도구 실행 기록을 가리켜야 한다.
-4. 실제 코드는 관련된 요구가 모두 Lean 구현에서 증명된 뒤에만 고칠 수 있다.
-5. 구현 증명의 전제로는 가정만 쓸 수 있고, 쓴 가정은 최종 보고에 반드시 나온다. 요구나 결정을 전제로 쓰면 증명할 것을 이미 참으로 두는 셈이므로 거부한다.
-6. 증명을 통과시키려고 요구를 바꿀 수 없다. 요구를 바꾸려면 사용자의 말이 있어야 한다.
+1. Plan 모드에서는 `Specification.lean`, `Verification.lean`, `Workspace.lean`만 고칠 수 있다. 앞의 두 파일을 고친 뒤에는 무엇을 고쳤는지 사용자에게 알린다.
+2. Code 모드에서는 `Workspace.lean`과 `Application.lean`, 실제 코드만 고칠 수 있다. 증명을 통과시키려고 규칙이나 목표를 바꿀 수 없다.
+3. `Verification.lean`의 theorem 문장에는 `Specification.lean`의 이름만 쓴다. 증명은 `exact Workspace.<이름>` 한 줄이다.
+4. `Workspace.lean`과 `Application.lean`에는 `axiom`과 `sorry`를 쓸 수 없다. `#print axioms`로 확인한다.
+5. 실제 코드는 `Verification.lean`이 컴파일된 뒤에만 고칠 수 있다.
 
 ## 5. 동작 로직
 
-### 5.1 세 단계
+### 5.1 세 모드
 
-```
-┌─ 대화 ──────────────────────────────────────────┐
-│ 요구 → Lean 명제 → 컴파일 → 모순·빈틈 검사       │◀─┐
-│   실패하면 `>` 로그와 질문, 답을 받아 다시 검사   │  │
-└───────────────┬─────────────────────────────────┘  │
-                │ 개발 요청                           │ 요구가
-┌─ Lean 구현 ───▼─────────────────────────────────┐  │ 모호하거나
-│ impl 작성 → 컴파일 → 요구마다 증명               │──┤ 바뀌어야 함
-│   구현이 틀렸으면 로그를 보여 주고 스스로 수정    │  │
-└───────────────┬─────────────────────────────────┘  │
-                │ 모든 증명 통과                      │
-┌─ 개발 ────────▼─────────────────────────────────┐  │
-│ 실제 코드 작성 → 빌드·테스트 → Lean과 비교       │──┘
-│   결과가 다르면 실제 코드를 수정                  │
-└───────────────┬─────────────────────────────────┘
-                ▼
-보고: 증명한 것, 비교한 것, 확인하지 않은 것
-```
-
-| 단계 | 들어가는 조건 | 할 수 있는 일 |
+| 모드 | Lean 파일 | 검증 |
 |---|---|---|
-| 대화 | 기본 상태 | 파일 읽기, 원장 변경, Lean 검사 |
-| Lean 구현 | "개발해줘" 같은 명확한 요청 또는 `/build` | 위의 일과 Lean 구현 작성 |
-| 개발 | 관련된 요구가 모두 증명됨 | 실제 코드 수정, 명령 실행 |
+| Manual | 고치지 않는다 | 하지 않는다 |
+| Plan | `Specification.lean`, `Verification.lean`, `Workspace.lean` | 실패해도 계속한다. 실패한 내용은 알린다 |
+| Code | `Workspace.lean`, `Application.lean` | 성공할 때까지 최대 5번 다시 시도한다 |
 
-요구를 말한 것만으로는 개발을 시작하지 않는다. 개발 요청인지 애매하면 묻는다. 개발 중에 새 요구가 들어오면 대화 단계로 돌아가 검증한 뒤, 영향을 받는 부분만 다시 증명하고 개발한다.
+시작은 Manual이다. Shift+Tab을 누를 때마다 Manual → Plan → Code 순으로 바뀐다. 모드는 이 키로만 바뀌고, 에이전트가 스스로 바꾸지 않는다. "개발해줘"라는 말을 들으면 에이전트는 Code 모드로 바꿔 달라고 안내한다. pi에서 이 키는 원래 thinking level을 바꾸는 키인데, 이 확장이 덮어쓴다. pi는 확장이 이 키를 단축키로 등록하는 것을 막으므로, 입력창을 감싸 키 입력을 먼저 받는 방식으로 구현한다.
 
-오타나 문구 수정처럼 Lean 구현이 달라지지 않는 요청은 기존 증명이 유효한지만 확인하고 바로 개발 단계로 간다.
+Code 모드는 다음 순서로 한다.
+
+1. `Workspace.lean`에서 목표를 증명해 `Verification.lean`을 컴파일한다.
+2. `Application.lean`에 구현을 쓰고, `Specification.lean`의 규칙과 같다는 것을 증명한다.
+3. 실제 코드를 쓰고, 같은 입력에서 `Application.lean`과 결과를 비교한다.
+
+5번 안에 검증을 통과하지 못하면 멈추고, 어디서 실패했는지 보고한다. 규칙이나 목표가 틀렸다면 사용자가 Plan 모드로 돌아가 고친다.
+
+> **아래 5.2절부터 6장까지와 8~11장은 이전 설계(이벤트 원장)를 설명한다.** 2026-12-26에 네 파일 구조로 바꿨고, 이 부분은 아직 다시 정하지 않았다. 지금 코드는 7장을 따른다.
 
 ### 5.2 모순 검사
 
@@ -467,271 +450,96 @@ pi에는 권한 시스템이 없으므로 이 승인과 샌드박스는 확장�
 ### 7.1 구성
 
 ```
-┌──────────────────────────────────────────────┐    ┌────────┐
-│ pi: 화면, 턴 루프, 모델 호출, 기본 도구, 세션 │◀──▶│ 모델   │
-└──────────────────┬───────────────────────────┘    └────────┘
-                   │ 이벤트, 도구, 명령, 렌더러
-┌──────────────────▼───────────────────────────┐
-│ extension: 게이트, 컨텍스트 구성, 샌드박스    │
-└──────────────────┬───────────────────────────┘
-┌──────────────────▼───────────────────────────┐
-│ engine: 변경안 적용, 검사 묶음, 단계 판단     │
-└──────┬───────────────┬───────────────┬───────┘
-       │               │               │
-┌──────▼──────┐  ┌─────▼──────┐  ┌─────▼──────┐
-│ ledger      │  │ lean       │  │ diff       │
-│ 항목, 상태, │  │ 파일 생성, │  │ 입력 생성, │
-│ 불변식, 저장│  │ 검사, 캐시 │  │ 결과 비교  │
-└─────────────┘  └────────────┘  └────────────┘
+src/
+├── project.ts            Lake 프로젝트: 네 파일 만들기, 규칙 검사, 빌드, 공리 검사, 실행
+├── compare.ts            Application.lean과 실제 코드의 비교
+├── sandbox.ts            운영체제 샌드박스 (macOS)
+└── extension/
+    ├── index.ts          pi 확장: 모드 전환, 수정 범위, 검증 반복
+    ├── guardrails.ts     모드별 수정 범위와 샌드박스 정책
+    └── prompt.ts         모드별 지침
 ```
 
-Lean Agent는 pi 확장으로 만들고, 전부 TypeScript로 쓴다. 턴 루프, 모델 연결, 파일·명령 도구, 세션 저장, 터미널 화면은 pi의 것을 그대로 쓴다. 이 설계의 가치는 아직 검증되지 않았으므로(8장), 이미 있는 부분을 다시 만들지 않고 원장과 Lean에 먼저 시간을 쓴다.
-
-| 모듈 | 책임 | 의존 |
-|---|---|---|
-| `ledger/` | 항목, 상태 전이, 불변식, 이벤트 저장 | 없음 |
-| `lean/` | Lean 파일 생성, 프로세스 실행, 증명 시도, 공리 검사, 캐시 | `ledger/` |
-| `diff/` | 비교 입력 생성, Lean 구현과 실제 코드 실행, 결과 비교 | `ledger/`, `lean/` |
-| `engine/` | 변경안 적용(원자적), 검사 묶음 구성과 해석, 단계 판단, 스냅숏과 보고 글 | `ledger/`, `lean/`, `diff/` |
-| `extension/` | pi 이벤트 처리, 도구·명령·렌더러 등록, 샌드박스와 승인 | 전부, pi |
-
-`ledger/`는 pi, 모델, Lean을 import하지 않는다. 핵심 규칙을 외부 호출 없이 테스트하기 위해서다. pi에 의존하는 코드는 `extension/`에만 둔다. 나중에 pi를 떠나더라도 이 폴더만 다시 쓰면 된다.
-
-한 번의 `ledger` 호출에 필요한 검사(컴파일, 공허함, 증인, 자동 모순, 구현 증명)는 Lean 파일 하나로 묶어 프로세스를 한 번만 띄운다. `--json` 출력의 줄 번호로 메시지를 검사별로 나눈다. 실패할 수 있는 시도도 함께 넣을 수 있어서, 자동 전술과 모델이 낸 증명을 나란히 시도하고 하나라도 통과하면 받아들인다.
-
-설계의 각 부분은 pi 확장 API의 다음 기능에 대응한다.
-
-| 필요한 것 | pi 확장 API |
-|---|---|
-| 증명 전 쓰기 차단(게이트) | `tool_call` 이벤트에서 `{ block: true, reason }` 반환. `bash`는 내장 도구를 덮어써 샌드박스로 감쌈 |
-| 원장 중심 컨텍스트(5.7절) | `context` 이벤트에서 모델에 보낼 메시지 목록 교체 |
-| 단계별 시스템 지침 | `before_agent_start`에서 `systemPrompt` 반환 |
-| `ledger`, `recall`, `start_build` | `registerTool` |
-| `/build`, `/ledger`, `/why` 등 | `registerCommand` |
-| Lean 검사 블록, 상태 줄 | `registerMessageRenderer`, `setStatus` |
-| 실패 로그 전달, 비교 불일치 뒤 재시도 | `sendMessage(..., { triggerTurn })` |
-| 실행 기록과 `stale` 처리 | `tool_result` 이벤트 |
-| 세션별 상태(개발 중인지, 재시도 횟수) 저장 | `appendEntry` |
-| 되읽기용 별도 모델 호출 | `ctx.modelRegistry.complete` |
-
-모델은 pi에 설정한 제공자를 쓴다. OpenRouter로 동작을 확인했다.
-
-**확장이라서 생기는 제약.**
-
-- 확장은 pi와 같은 프로세스에서 사용자 권한으로 돈다. 4.4절의 불변식은 확장 코드가 강제하지만, 다른 확장이나 pi 자체로부터 격리되지는 않는다. 혼자 쓰는 도구이므로 받아들인다.
-- pi에는 샌드박스가 없다. Lean 프로세스와 `bash` 명령의 샌드박스(6.3절, 6.4절)는 확장이 만든다. macOS에서는 `sandbox-exec`로 감싸 실행한다.
-- 화면은 pi가 허용하는 범위에서만 바꿀 수 있다.
-
-확장으로 부족해지면 pi의 SDK(`createAgentSession`)로 pi의 턴 루프를 라이브러리로 쓰는 자체 CLI를 만든다. 이때도 `ledger/`, `lean/`, `diff/`는 그대로다.
+pi에 의존하는 코드는 `extension/index.ts`뿐이다.
 
 ### 7.2 저장 구조
 
+Lean 파일은 프로젝트의 `.lean-agent/` 아래에 Lake 프로젝트로 둔다. Plan이나 Code 모드에 처음 들어올 때 만든다.
+
 ```
 .lean-agent/
-  ledger/
-    events.jsonl        # 프로젝트 원장의 원본. 덧붙이기만 한다
-    bindings/           # System 필드와 실제 코드를 잇는 비교 코드. 에이전트가 쓴다
-  lean-work/
-    cache/<hash>.json   # Lean 검사 결과. 파일 내용과 Lean 버전의 해시가 키다
-  runs/
-    runs.jsonl          # 도구 실행 기록
-    outputs/<hash>      # 도구 출력
+├── lakefile.toml         네 파일을 각각 라이브러리로 등록
+├── lean-toolchain        만들 때의 Lean 버전
+├── Specification.lean
+├── Workspace.lean
+├── Verification.lean
+├── Application.lean
+├── compare.json          Application.lean의 함수와 실제 코드의 연결
+├── compare/              비교용 코드
+└── .lake/                빌드 산출물 (git에서 제외)
 ```
 
-Lean 파일은 저장하지 않는다. 검사할 때마다 원장에서 만들어 임시 폴더에서 돌리고 지운다. 사람이 볼 때는 `/lean`으로 본다. `bindings/` 말고는 에이전트가 `.lean-agent/`를 직접 고칠 수 없다.
+`.lake/`를 뺀 나머지는 git에 커밋한다. 변경 이력은 git이 맡는다.
 
-대화 기록은 pi의 세션 파일에 있고, Lean Agent는 따로 복사하지 않는다. 원장은 프로젝트에 하나이며 pi 세션 밖에 둔다. pi의 세션 항목(`appendEntry`)은 세션과 분기에 묶여 있어 세션을 넘어 이어지는 원장(5.8절)에 맞지 않기 때문이다. 세션 항목에는 현재 단계처럼 그 세션에만 해당하는 상태만 둔다.
+### 7.3 검증
 
-원장 항목의 출처는 pi의 세션과 메시지를 함께 가리킨다. 여러 세션이 동시에 열리면 원장 쓰기는 잠금으로 한 번에 하나씩 처리하고, 다른 세션이 바꾼 내용은 다음 검사 전에 다시 읽는다.
+검증은 다음을 차례로 한다. 하나라도 실패하면 검증 실패다.
 
-도구 출력에는 비밀 정보가 섞일 수 있으므로 `.lean-agent/`는 기본으로 git에서 제외한다.
+1. **파일 규칙**: 파일 내용을 읽어 4.2절의 규칙을 확인한다. 허용되지 않은 `import`, `Workspace.lean`과 `Application.lean`의 `axiom`·`sorry`, `Verification.lean`의 theorem 꼴을 본다.
+2. **잠긴 파일**: Code 모드에 들어올 때 `Specification.lean`과 `Verification.lean`의 해시를 남기고, 달라졌으면 실패로 본다.
+3. **빌드**: `lake build`를 실행한다. Plan 모드에서는 `Application.lean`을 빼고 빌드한다.
+4. **공리 검사**: 목표마다 `#print axioms`를 실행한다. Lean의 표준 공리 3개와 `Specification.lean`에 선언한 공리만 허용한다.
 
-### 7.3 핵심 타입
+검증은 세 경우에 실행한다. 모델이 `lean_verify` 도구를 부를 때, 사용자가 `/verify`를 입력할 때, 모델이 답을 마칠 때다.
 
-```ts
-type Item = {
-  id: ItemId;                    // R1, D2, O3 ...
-  kind: "requirement" | "decision" | "observation" | "assumption" | "question";
-  text: string;                  // 사람이 읽는 문장
-  source: Source;
-  lean?: string;                 // System → Prop. 질문이면 없음
-  failures: CheckId[];           // 실패 로그와 정정 이력
-  status: ItemStatus;
-  supersedes: ItemId[];
-};
+| 모드 | 답을 마쳤을 때 검증에 실패하면 |
+|---|---|
+| Plan | 실패 내용을 알리고 멈춘다 |
+| Code | 실패 로그를 모델에게 돌려주고 다시 시도하게 한다. 5번을 넘으면 멈추고 보고한다 |
 
-type Source =
-  | { by: "user"; session: SessionId; message: MessageId; quote: string }
-  | { by: "tool"; run: RunId }
-  | { by: "agent"; reason: string };
+Lean 파일을 빌드하면 그 안의 코드가 실행될 수 있으므로, `lake`는 샌드박스 안에서 돌린다. 빌드 산출물 폴더에만 쓸 수 있고 네트워크는 막는다.
 
-type ToolRun = {
-  id: RunId;
-  command: string;
-  exitCode: number;
-  output: OutputHash;
-  workspace: WorkspaceHash;
-};
+### 7.4 실제 코드와의 비교
 
-// 이벤트는 작은 변화 하나씩이다. 상태는 이벤트를 처음부터 접어서 얻는다
-type LedgerEvent =
-  | { type: "vocab_extended"; ... } | { type: "item_added"; item: Item }
-  | { type: "item_formalized"; ... } | { type: "item_status"; ... }
-  | { type: "impl_set"; ... } | { type: "impl_proof_set"; ... }
-  | { type: "consistency_set"; ... } | { type: "gap_recorded"; ... }
-  | { type: "binding_set"; ... } | { type: "comparison_set"; ... }
-  | { type: "check_failed"; ... } | { type: "message_settled"; ... }
-  | { type: "restore_point"; ref: string };
-```
-
-증명과 비교 결과에는 그것이 기대는 내용의 해시를 함께 남긴다. 구현 증명은 어휘·명제·구현의 해시, 비교는 구현·연결의 해시와 작업 폴더의 지문이다. 해시가 달라지면 증명됨이나 충족으로 세지 않는다. 그래서 "무엇이 바뀌면 무엇을 다시 해야 하는지"를 따로 추적하지 않는다.
-
-### 7.4 `ledger` 도구
-
-모델은 Lean 파일을 직접 고치지 않고 이 도구로 변경안을 낸다. 예를 들어 3.2절의 대체는 다음과 같다.
+Code 모드에서 검증을 통과하면 `compare.json`의 연결마다 비교한다.
 
 ```json
-{
-  "ops": [
-    {
-      "op": "add",
-      "kind": "requirement",
-      "text": "일반 회원만 5번 이상 실패하면 잠근다",
-      "source": { "message": "m5", "quote": "응" },
-      "context": ["m4"],
-      "lean": "∀ n, 5 ≤ n → s.locked .member n = true",
-      "supersedes": ["R1"]
-    }
-  ]
-}
+[{ "name": "locked",
+   "call": "Application.locked {role} {failures}",
+   "params": [
+     { "name": "role", "type": "enum", "values": [{ "lean": ".member", "real": "member" }, { "lean": ".admin", "real": "admin" }] },
+     { "name": "failures", "type": "nat", "max": 4294967295, "boundaries": [5] }],
+   "command": "node .lean-agent/compare/locked.js" }]
 ```
 
-"응"처럼 짧은 답은 인용만으로 뜻을 알 수 없으므로, 직전 질문을 `context`로 함께 가리킨다.
+- `call`은 Lean 식 템플릿이고, `command`는 표준 입력의 한 줄(인자를 탭으로 구분)마다 결과 한 줄을 출력하는 명령이다.
+- 입력은 경계값과 그 앞뒤, 타입의 끝값, 시드를 고정한 무작위 값을 섞는다. 조합이 400개 이하면 전부 확인한다.
+- 같은 입력을 Lean의 `#eval`과 `command`에 넣고 출력을 줄 단위로 비교한다.
+- 결과가 다르면 검증 실패와 같이 다시 시도하게 한다. 연결이 하나도 없으면 한 번 알리고, 그래도 없으면 "비교하지 않았다"고 보고한다.
 
-| 연산 | 하는 일 |
-|---|---|
-| `extend_vocab` | `System`에 필드나 보조 타입을 추가 |
-| `add` | 항목 추가. `supersedes`로 대체 관계, `resolves`로 답한 질문 표시. `lean`이 없으면 `proposed` |
-| `formalize` | `proposed` 항목에 Lean 명제를 붙임 |
-| `retract` | 사용자의 철회를 반영 |
-| `resolve` | 사용자의 답을 인용해 질문을 닫음 |
-| `implement` | Lean 구현 제출. 내면 프로그램이 요구마다 자동 증명을 시도함 |
-| `prove` | 양립(증인), 모순, 빈틈, 구현에 대한 증명 제출. 빈틈이 확인되면 질문이 자동으로 생김 |
-| `bind` | `System` 필드와 실제 코드의 비교 방법 연결 |
-| `no_change` | 사용자 메시지에 정리할 내용이 없음을 명시 |
+### 7.5 수정 범위
 
-한 호출의 변경은 전부 반영되거나 전부 거부된다. 거부하면 Lean 로그를 이벤트로 남기고, 모델과 사용자 화면 양쪽에 전달한다.
+| 대상 | Plan | Code |
+|---|---|---|
+| `Specification.lean`, `Verification.lean` | 가능 | 잠김 |
+| `Workspace.lean` | 가능 | 가능 |
+| `Application.lean`, `compare.json`, `compare/` | 불가 | 가능 |
+| 실제 코드 | 불가 | 목표가 모두 증명된 뒤에만 가능 |
 
-### 7.5 턴 처리
+- `write`와 `edit` 도구는 경로를 보고 막는다.
+- `bash`는 같은 범위를 샌드박스의 쓰기 정책으로 건다. 네트워크는 막고, 꼭 필요하면 사용자 승인을 받아 연다.
+- 샌드박스가 없는 운영체제에서는 Plan 모드에서 읽기 전용 명령만 허용한다.
+- Manual 모드에서는 아무것도 막지 않는다.
 
-턴 루프는 pi가 돌린다. 확장은 pi의 이벤트에 끼어들어 게이트와 검사를 건다.
+### 7.6 모델에 주는 것
 
-```text
-# building: 사용자가 개발을 요청했고 아직 보고하지 않았는지. appendEntry로 세션에 저장한다
-# phase = 원장 상태와 building으로 계산한다
-#   building 아님 또는 원장이 깨끗하지 않음 → Talk
-#   증명되지 않은 요구가 있음               → LeanImpl
-#   모두 증명됨                             → Develop
-
-before_agent_start:
-    시스템 지침에 규칙을 붙인다
-
-turn_start:                                  # 모델을 부르기 직전
-    frozen = phase                           # 이 응답 동안 게이트가 쓰는 단계
-    처음 Develop에 들어가면 복구 지점을 만든다
-
-context(messages):                           # 모델을 부를 때마다
-    return [원장 스냅숏] + 최근 대화 + 이번 턴의 도구 호출      # 5.7절
-
-tool_call(call):                             # 도구 실행 직전
-    if call이 write/edit:
-        if 대상이 원장이나 실행 기록: return block
-        if frozen != Develop:         return block("Lean 증명이 먼저 필요함")
-        if 대상이 작업 폴더 밖:       승인을 받는다
-    if call이 bash이고 삭제·git 기록 변경: 승인을 받는다
-
-bash.execute(command):                       # 덮어쓴 내장 도구
-    frozen에 맞는 샌드박스 정책으로 감싸 실행한다               # 6.4절
-
-ledger.execute(ops):                         # 등록한 도구
-    result = engine.apply(ops)               # 불변식 + Lean 검사. 전부 반영 또는 전부 거부
-    새 요구가 있으면 되읽기를 붙인다
-
-start_build.execute(message, quote):         # 인용이 사용자 메시지에 있어야 한다
-    원장이 깨끗하면 building = true, 아니면 이유와 실패 로그를 돌려준다
-
-tool_result(bash):
-    실행 기록을 남기고 결과에 [run r12]를 붙인다
-
-agent_end:                                   # 모델이 도구 호출 없이 멈춤
-    if 사용자가 중단했음: return
-    if 정리되지 않은 사용자 메시지가 있음:
-        sendMessage("m7이 원장에 정리되지 않음", triggerTurn); return
-    if not building or 사용자의 답이 필요함: return
-    if phase != Develop:
-        sendMessage(남은 증명 목록, triggerTurn); return
-    cmp = engine.compare()                   # Lean 구현과 실제 코드 비교
-    if 모든 요구가 met가 아님 and 재시도 한도 안:
-        sendMessage(불일치한 입력과 두 결과, triggerTurn); return
-    building = false
-    sendMessage(report)                      # 증명, 비교, 미확인
-```
-
-게이트는 **응답이 시작될 때의 단계**로 판단한다. pi는 한 응답의 도구 호출을 병렬로 실행할 수 있어서, `ledger` 호출과 쓰기 호출이 함께 오면 쓰기 쪽이 `ledger`의 결과를 보지 못할 수 있다. 그래서 증명이 통과한 응답 안에서는 쓰기를 열지 않고 다음 응답부터 연다. `tool_call` 처리 중 오류가 나면 pi가 그 도구를 막으므로, 게이트가 고장 나면 열리지 않고 닫힌다.
-
-단계는 저장하지 않고 원장에서 계산한다. 그래서 개발 도중 요구가 바뀌면 저절로 대화 단계로 돌아가고, 검증을 마치면 하던 개발로 돌아온다. 자동으로 이어 가는 턴은 종류별로 3번까지다. 한도에 닿으면 멈추고 남은 것을 보고한다.
-
-### 7.6 Lean 연동
-
-- **버전 고정**: Lean 버전을 제품에서 고정하고, 결과 캐시의 키에 넣는다.
-- **Mathlib 제외**: 기본 라이브러리만 쓴다. 요구사항에 주로 나오는 유한한 경우, 정수 비교, 단순한 함수는 이것으로 시작하고, 부족한 사례가 쌓이면 다시 판단한다.
-- **자동 전술**: 목표를 닫을 때는 `decide`, `simp`, `simp_all`, `omega`, `grind`를 차례로 시도하고, `Nat.ble`처럼 Bool로 적은 비교를 풀어 주는 보조정리를 더한 묶음을 마지막에 시도한다.
-- **실행 방식**: 처음에는 검사마다 `lean`을 새로 띄운다. 3장의 예제 전체를 검사하는 데 개발용 Apple Silicon Mac에서 첫 실행은 1.4초, 이후에는 약 0.16초가 걸렸다. 원장이 커져 느려지면 상주 프로세스로 바꾼다.
-- **캐시**: 어휘, 관련 명제, 증명, Lean 버전의 해시가 같으면 결과를 다시 쓴다.
-- **어휘 변경**: 필드 추가를 기본으로 한다. 추가하면 기존 증인에 새 필드가 필요하므로 일관성 검사는 다시 한다. 타입을 바꿔야 하면 관련 항목을 모두 다시 옮긴다.
+Plan과 Code 모드에서는 사용자의 메시지마다 시스템 프롬프트에 두 가지를 붙인다. 모드별 지침과 네 파일의 현재 내용이다. 대화 기록은 줄이지 않는다.
 
 ### 7.7 사용자 화면
 
-화면은 pi의 것이다. 한 열에 대화가 위에서 스크롤되고 입력창과 상태 줄이 아래에 고정된다. Lean Agent는 여기에 Lean 검사 블록과 상태 한 줄을 더한다.
-
-```text
-░ 로그인 5번 이상 실패하면 계정 잠가줘. 관리자는 빼고. ░░░░░░   사용자 메시지
-
-▒ read auth/lock.rs (ctrl+o 펼치기) ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒   도구
-
-▓ lean 빈틈: 5번 미만일 때의 동작 ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓   Lean 검사
-▓ > error: unsolved goals                                 ▓
-▓ > h : n < 5                                             ▓
-▓ > ⊢ s.locked Role.member n = false                      ▓
-▓ ... (ctrl+o 펼치기)                                     ▓
-
- 지금 요구대로면 한 번도 실패하지 않은 회원을 잠가도
- 맞는 구현이 됩니다. 5번 미만이면 잠그지 않을까요?
-
-── ⠹ 답을 기다리는 중 ───────────────────────────────────────
-▌
-─────────────────────────────────────────────────────────────
-~/work/my-app (main)
-[대화] 요구 2 · 증명 0 · 일치 0 · 충돌 0
-↑14k ↓2k $0.003 1.6%/1.0M                       <모델> • high
-```
-
-| pi가 주는 것 | Lean Agent가 더하는 것 | 방법 |
-|---|---|---|
-| 배경색으로 구분한 사용자 메시지와 도구 블록 | 같은 모양의 Lean 검사 블록. 통과하면 한 줄로 접고, 실패하면 `>` 로그의 핵심을 펼침 | `registerMessageRenderer`, 도구의 `renderResult` |
-| 입력창 테두리의 진행 상태 | "Lean으로 옮기는 중", "R3 증명 중" | `ledger` 도구의 진행 갱신 |
-| 아래쪽의 폴더, 토큰, 비용, 컨텍스트, 모델 | 현재 단계(대화, Lean 구현, 개발)와 요구 상태 한 줄 | `setStatus` |
-| `Ctrl+O`로 도구 출력 펼치기 | Lean 로그와 명제에도 같은 키 | 렌더러의 펼침 상태 |
-
-키와 입력 방식(작업 중 메시지 보내기, `Esc` 중단, `@`, `/`, `!`)은 pi 그대로다. 명령만 더한다.
-
-| 명령 | 내용 |
-|---|---|
-| `/build` | 개발 시작: Lean 구현과 증명부터 진행 |
-| `/ledger` | 유효한 항목과 상태 |
-| `/why R3` | 출처, 대체 이력, 근거, 쓴 가정 |
-| `/lean R3` | Lean 명제, 구현, 증명 |
-| `/fix R3` | 잘못 옮긴 항목을 자연어로 바로잡기 |
+- **상태 줄**: `[Plan] 목표 3 · 검증 통과 · Shift+Tab으로 전환`처럼 모드와 마지막 검증 결과를 보여 준다.
+- **Shift+Tab**: Manual → Plan → Code 순으로 바꾼다. pi의 thinking level 전환은 이 키로 할 수 없게 된다.
+- **`/verify`**: 지금 모드의 검증을 실행하고 결과를 보여 준다.
 
 ## 8. 평가
 
