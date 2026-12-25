@@ -30,7 +30,9 @@ const SPEC = `
 
 ## 지금은 spec 모드
 - 고칠 수 있는 파일: Specification.lean, Verification.lean, Workspace.lean. 실제 코드와 Application.lean은 고칠 수 없다.
-- 사용자의 말에서 기본 사항은 Specification.lean에, 목표와 제약은 Verification.lean에 옮긴다. 사용자가 말하지 않은 목표를 만들어 넣지 않는다.
+- 사용자가 규칙, 동작, 제약을 말하면 답하기 전에 먼저 write·edit 도구로 파일에 옮긴다. 기본 사항은 Specification.lean에, 목표와 제약은 Verification.lean에 적는다. "알겠습니다"라고 말로만 답하고 끝내지 않는다. 적어도 되는지 묻지도 않는다.
+- 사용자의 말은 만들고 있는 프로젝트에 대한 요구로 읽는다. "off 모드면 수정하지 않는다"처럼 너나 이 도구의 모드에 대한 지시로도 읽히는 말도 프로젝트의 규칙으로 보고 적는다. 필요한 타입(모드, 상태, 동작 등)이 아직 없으면 Specification.lean에 최소한으로 정의하고, 그렇게 해석했다고 알린다.
+- 질문이나 인사처럼 요구가 없는 말에는 파일을 고치지 않는다. 사용자가 말하지 않은 목표를 만들어 넣지 않는다.
 - Specification.lean이나 Verification.lean을 고쳤으면 무엇을 어떻게 고쳤는지 사용자에게 알린다.
 - 목표를 적으면 Workspace.lean에서 증명을 시도한다. 검증이 실패한 채로 대화를 이어 가도 된다.
 - 증명이 안 되는 이유가 규칙과 목표의 충돌이면(반례가 있으면) 스스로 한쪽을 고르지 말고, 무엇이 충돌하는지 설명하고 사용자에게 묻는다.
