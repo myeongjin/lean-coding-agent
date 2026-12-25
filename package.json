@@ -1,0 +1,22 @@
+{
+  "name": "lean-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "대화를 Lean으로 정리하면서 일하는 pi 확장",
+  "pi": {
+    "extensions": ["./src/extension/index.ts"]
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "0.86.1",
+    "@earendil-works/pi-coding-agent": "0.86.1",
+    "@earendil-works/pi-tui": "0.86.1",
+    "@types/node": "^22.0.0",
+    "typebox": "1.3.27",
+    "typescript": "^5.7.0"
+  }
+}
