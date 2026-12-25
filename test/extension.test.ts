@@ -69,40 +69,40 @@ leanAgent(pi);
 let editor: any;
 const shiftTab = () => editor.handleInput("\x1b[Z");
 
-test("Manual 모드로 시작하고, Lean 관련 처리를 하지 않는다", async () => {
+test("off 모드로 시작하고, Lean 관련 처리를 하지 않는다", async () => {
 	await emit("session_start");
-	assert.match(status, /^\[Manual\]/);
+	assert.equal(status, "[off]");
 	assert.equal(existsSync(project.dir), false);
 	assert.equal(await prompt(), undefined);
 	assert.equal(await write("auth/lock.js"), undefined);
-	assert.match(await call("lean_verify", {}), /Manual 모드에서는 검증하지 않습니다/);
+	assert.match(await call("lean_verify", {}), /off 모드에서는 검증하지 않습니다/);
 	await end();
 	assert.equal(sent.length, 0);
 });
 
-test("Shift+Tab으로 Manual → Plan → Code → Manual 순으로 바뀐다", async () => {
+test("Shift+Tab으로 off → spec → build → off 순으로 바뀐다", async () => {
 	const kb: any = { matches: () => false, getKeys: () => [] };
 	editor = editorFactory({ requestRender() {}, terminal: { rows: 24, columns: 80 } }, { borderColor: (t: string) => t, selectList: {} }, kb);
 	shiftTab();
-	assert.match(status, /^\[Plan\]/);
-	assert.ok(existsSync(join(project.dir, "lakefile.toml")), "Plan에 들어오면 Lake 프로젝트를 만든다");
+	assert.match(status, /^\[spec\]/);
+	assert.ok(existsSync(join(project.dir, "lakefile.toml")), "spec에 들어오면 Lake 프로젝트를 만든다");
 	shiftTab();
-	assert.match(status, /^\[Code\]/);
+	assert.match(status, /^\[build\]/);
 	shiftTab();
-	assert.match(status, /^\[Manual\]/);
+	assert.match(status, /^\[off\]/);
 	shiftTab();
-	assert.match(notes.at(-1)!, /^Plan 모드/);
+	assert.match(notes.at(-1)!, /^spec 모드/);
 });
 
-test("Plan: Specification·Verification·Workspace만 고칠 수 있다", async () => {
-	assert.match((await prompt())!, /지금은 Plan 모드[\s\S]*\.lean-agent\/Specification\.lean/);
+test("spec: Specification·Verification·Workspace만 고칠 수 있다", async () => {
+	assert.match((await prompt())!, /지금은 spec 모드[\s\S]*\.lean-agent\/Specification\.lean/);
 	for (const f of ["Specification", "Verification", "Workspace"]) assert.equal(await write(lean(f)), undefined, f);
-	assert.match((await write(lean("Application"))).reason, /Plan 모드에서는 Application.lean을 고칠 수 없습니다/);
+	assert.match((await write(lean("Application"))).reason, /spec 모드에서는 Application.lean을 고칠 수 없습니다/);
 	assert.match((await write("auth/lock.js")).reason, /실제 코드를 고치지 않습니다/);
 	assert.match((await write(".lean-agent/lakefile.toml")).reason, /정해진 Lean 파일만/);
 });
 
-test("Plan: bash도 같은 범위에만 쓸 수 있다", { skip: !sandboxAvailable() }, async () => {
+test("spec: bash도 같은 범위에만 쓸 수 있다", { skip: !sandboxAvailable() }, async () => {
 	await bash("echo hacked > auth/lock.js");
 	assert.equal(readFileSync(join(root, "auth", "lock.js"), "utf8"), "module.exports = {};\n");
 	await bash("echo '-- x' >> .lean-agent/Application.lean");
@@ -111,7 +111,7 @@ test("Plan: bash도 같은 범위에만 쓸 수 있다", { skip: !sandboxAvailab
 	assert.match(project.read("Workspace"), /-- x/);
 });
 
-test("Plan: 검증에 실패하면 알리기만 하고 이어 가지 않는다", async () => {
+test("spec: 검증에 실패하면 알리기만 하고 이어 가지 않는다", async () => {
 	put(project, { Specification: SPEC_ALL, Workspace: WORKSPACE, Verification: VERIFICATION });
 	await end();
 	assert.equal(sent.length, 1);
@@ -126,11 +126,11 @@ test("Plan: 검증에 실패하면 알리기만 하고 이어 가지 않는다",
 	assert.match(status, /목표 3 · 검증 통과/);
 });
 
-test("Code: Specification과 Verification은 잠기고, 목표가 증명돼야 실제 코드를 고칠 수 있다", async () => {
+test("build: Specification과 Verification은 잠기고, 목표가 증명돼야 실제 코드를 고칠 수 있다", async () => {
 	put(project, { Workspace: WORKSPACE.replace("simp [locked]", "simp") });
 	shiftTab();
-	assert.match(status, /^\[Code\]/);
-	assert.match((await prompt())!, /지금은 Code 모드/);
+	assert.match(status, /^\[build\]/);
+	assert.match((await prompt())!, /지금은 build 모드/);
 	assert.match((await write(lean("Specification"))).reason, /잠겨 있습니다/);
 	assert.match((await write(lean("Verification"))).reason, /잠겨 있습니다/);
 	assert.equal(await write(lean("Workspace")), undefined);
@@ -142,7 +142,7 @@ test("Code: Specification과 Verification은 잠기고, 목표가 증명돼야 �
 	}
 });
 
-test("Code: 검증에 실패하면 최대 5번 다시 시도하게 한다", async () => {
+test("build: 검증에 실패하면 최대 5번 다시 시도하게 한다", async () => {
 	sent.length = 0;
 	for (let i = 1; i <= 5; i++) {
 		await write(lean("Workspace"));
@@ -157,7 +157,7 @@ test("Code: 검증에 실패하면 최대 5번 다시 시도하게 한다", asyn
 	assert.match(sent.at(-1)!.content, /5번 다시 시도했지만/);
 });
 
-test("Code: 증명이 끝나면 실제 코드를 고칠 수 있고, Application.lean과 비교한다", async () => {
+test("build: 증명이 끝나면 실제 코드를 고칠 수 있고, Application.lean과 비교한다", async () => {
 	sent.length = 0;
 	await emit("input", { source: "user" });
 	put(project, { Workspace: WORKSPACE, Application: APPLICATION });
@@ -192,7 +192,7 @@ test("Code: 증명이 끝나면 실제 코드를 고칠 수 있고, Application.
 	assert.equal(sent.length, n, "바뀐 것이 없으면 같은 보고를 되풀이하지 않는다");
 });
 
-test("Code: 잠긴 파일이 바뀌면 검증에 실패한다", async () => {
+test("build: 잠긴 파일이 바뀌면 검증에 실패한다", async () => {
 	put(project, { Verification: VERIFICATION.slice(0, VERIFICATION.indexOf('/-- "5번 미만')) });
 	assert.match(await call("lean_verify", {}), /잠긴 파일/);
 	put(project, { Verification: VERIFICATION });

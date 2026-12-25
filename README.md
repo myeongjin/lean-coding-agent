@@ -21,11 +21,11 @@ cd ~/work/my-app
 pi -e /path/to/lean-agent        # 이 확장을 올려 pi를 실행한다
 ```
 
-pi는 Manual 모드로 시작한다. Shift+Tab을 누르면 Manual → Plan → Code 순으로 바뀐다.
+pi는 off 모드로 시작한다. Shift+Tab을 누르면 off → spec → build 순으로 바뀐다.
 
 | 환경변수 | 뜻 |
 |---|---|
-| `LEAN_AGENT_MODE` | 시작 모드(`manual`, `plan`, `code`). Shift+Tab을 누를 수 없는 비대화형 실행에만 쓴다. 기본은 `manual` |
+| `LEAN_AGENT_MODE` | 시작 모드(`off`, `spec`, `build`). Shift+Tab을 누를 수 없는 비대화형 실행에만 쓴다. 기본은 `off` |
 
 ## 1. 요약
 
@@ -40,9 +40,9 @@ Lean Agent는 터미널 코딩 에이전트 pi에 얹는 확장이다. 대화하
 
 모드는 세 가지이고 Shift+Tab으로 바꾼다.
 
-1. **Manual**: Lean 관련 처리를 하지 않는다. pi를 그대로 쓴다.
-2. **Plan**: 사용자의 말을 `Specification.lean`과 `Verification.lean`에 옮기고, `Workspace.lean`에서 증명을 시도한다. 검증에 실패해도 계속할 수 있다.
-3. **Code**: `Workspace.lean`과 `Application.lean`을 고쳐 검증을 통과시키고, 실제 코드를 쓴 뒤 `Application.lean`과 결과를 비교한다. 검증은 최대 5번 다시 시도한다.
+1. **off**: Lean 관련 처리를 하지 않는다. pi를 그대로 쓴다.
+2. **spec**: 사용자의 말을 `Specification.lean`과 `Verification.lean`에 옮기고, `Workspace.lean`에서 증명을 시도한다. 검증에 실패해도 계속할 수 있다.
+3. **build**: `Workspace.lean`과 `Application.lean`을 고쳐 검증을 통과시키고, 실제 코드를 쓴 뒤 `Application.lean`과 결과를 비교한다. 검증은 최대 5번 다시 시도한다.
 
 기록은 이 Lean 파일들이 전부다. 항목별 출처, 상태, 변경 이력을 따로 쌓지 않는다. 이력은 git이 맡는다.
 
@@ -131,7 +131,7 @@ def locked (role : Role) (failures : Nat) : Bool :=
 
 > **사용자**: 좋아, 개발해줘.
 
-사용자가 Shift+Tab으로 Code 모드로 바꾼다. 이때부터 `Specification.lean`과 `Verification.lean`은 잠긴다. 에이전트는 먼저 `Workspace.lean`에서 남은 목표를 증명한다.
+사용자가 Shift+Tab으로 build 모드로 바꾼다. 이때부터 `Specification.lean`과 `Verification.lean`은 잠긴다. 에이전트는 먼저 `Workspace.lean`에서 남은 목표를 증명한다.
 
 ```lean
 -- Workspace.lean
@@ -208,10 +208,10 @@ pub fn locked(role: Role, failures: u32) -> bool {
 
 | 파일 | 내용 | 참조하는 파일 | 고칠 수 있는 모드 |
 |---|---|---|---|
-| `Specification.lean` | 기본 사항: `structure`, `axiom`, `def` | 없음 | Plan |
-| `Verification.lean` | 목표와 제약: `theorem` | `Specification`, `Workspace` | Plan |
-| `Workspace.lean` | 목표의 증명 | `Specification` | Plan, Code |
-| `Application.lean` | 실제 코드와 같은 모양의 구현, 규칙과 같다는 증명 | `Specification`, `Verification` | Code |
+| `Specification.lean` | 기본 사항: `structure`, `axiom`, `def` | 없음 | spec |
+| `Verification.lean` | 목표와 제약: `theorem` | `Specification`, `Workspace` | spec |
+| `Workspace.lean` | 목표의 증명 | `Specification` | spec, build |
+| `Application.lean` | 실제 코드와 같은 모양의 구현, 규칙과 같다는 증명 | `Specification`, `Verification` | build |
 
 네 파일은 프로젝트의 `.lean-agent/` 아래에 Lake 프로젝트로 두고 git에 커밋한다. 검증은 `lake build`로 한다.
 
@@ -222,8 +222,8 @@ pub fn locked(role: Role, failures: u32) -> bool {
 
 모델에게 부탁하지 않고 프로그램이 강제하는 규칙이다.
 
-1. Plan 모드에서는 `Specification.lean`, `Verification.lean`, `Workspace.lean`만 고칠 수 있다. 앞의 두 파일을 고친 뒤에는 무엇을 고쳤는지 사용자에게 알린다.
-2. Code 모드에서는 `Workspace.lean`과 `Application.lean`, 실제 코드만 고칠 수 있다. 증명을 통과시키려고 규칙이나 목표를 바꿀 수 없다.
+1. spec 모드에서는 `Specification.lean`, `Verification.lean`, `Workspace.lean`만 고칠 수 있다. 앞의 두 파일을 고친 뒤에는 무엇을 고쳤는지 사용자에게 알린다.
+2. build 모드에서는 `Workspace.lean`과 `Application.lean`, 실제 코드만 고칠 수 있다. 증명을 통과시키려고 규칙이나 목표를 바꿀 수 없다.
 3. `Verification.lean`의 theorem 문장에는 `Specification.lean`의 이름만 쓴다. 증명은 `exact Workspace.<이름>` 한 줄이다.
 4. `Workspace.lean`과 `Application.lean`에는 `axiom`과 `sorry`를 쓸 수 없다. `#print axioms`로 확인한다.
 5. 실제 코드는 `Verification.lean`이 컴파일된 뒤에만 고칠 수 있다.
@@ -234,19 +234,19 @@ pub fn locked(role: Role, failures: u32) -> bool {
 
 | 모드 | Lean 파일 | 검증 |
 |---|---|---|
-| Manual | 고치지 않는다 | 하지 않는다 |
-| Plan | `Specification.lean`, `Verification.lean`, `Workspace.lean` | 실패해도 계속한다. 실패한 내용은 알린다 |
-| Code | `Workspace.lean`, `Application.lean` | 성공할 때까지 최대 5번 다시 시도한다 |
+| off | 고치지 않는다 | 하지 않는다 |
+| spec | `Specification.lean`, `Verification.lean`, `Workspace.lean` | 실패해도 계속한다. 실패한 내용은 알린다 |
+| build | `Workspace.lean`, `Application.lean` | 성공할 때까지 최대 5번 다시 시도한다 |
 
-시작은 Manual이다. Shift+Tab을 누를 때마다 Manual → Plan → Code 순으로 바뀐다. 모드는 이 키로만 바뀌고, 에이전트가 스스로 바꾸지 않는다. "개발해줘"라는 말을 들으면 에이전트는 Code 모드로 바꿔 달라고 안내한다. pi에서 이 키는 원래 thinking level을 바꾸는 키인데, 이 확장이 덮어쓴다. pi는 확장이 이 키를 단축키로 등록하는 것을 막으므로, 입력창을 감싸 키 입력을 먼저 받는 방식으로 구현한다.
+시작은 off다. Shift+Tab을 누를 때마다 off → spec → build 순으로 바뀐다. 모드는 이 키로만 바뀌고, 에이전트가 스스로 바꾸지 않는다. "개발해줘"라는 말을 들으면 에이전트는 build 모드로 바꿔 달라고 안내한다. pi에서 이 키는 원래 thinking level을 바꾸는 키인데, 이 확장이 덮어쓴다. pi는 확장이 이 키를 단축키로 등록하는 것을 막으므로, 입력창을 감싸 키 입력을 먼저 받는 방식으로 구현한다.
 
-Code 모드는 다음 순서로 한다.
+build 모드는 다음 순서로 한다.
 
 1. `Workspace.lean`에서 목표를 증명해 `Verification.lean`을 컴파일한다.
 2. `Application.lean`에 구현을 쓰고, `Specification.lean`의 규칙과 같다는 것을 증명한다.
 3. 실제 코드를 쓰고, 같은 입력에서 `Application.lean`과 결과를 비교한다.
 
-5번 안에 검증을 통과하지 못하면 멈추고, 어디서 실패했는지 보고한다. 규칙이나 목표가 틀렸다면 사용자가 Plan 모드로 돌아가 고친다.
+5번 안에 검증을 통과하지 못하면 멈추고, 어디서 실패했는지 보고한다. 규칙이나 목표가 틀렸다면 사용자가 spec 모드로 돌아가 고친다.
 
 > **아래 5.2절부터 6장까지와 8~11장은 이전 설계(이벤트 원장)를 설명한다.** 2026-12-26에 네 파일 구조로 바꿨고, 이 부분은 아직 다시 정하지 않았다. 지금 코드는 7장을 따른다.
 
@@ -464,7 +464,7 @@ pi에 의존하는 코드는 `extension/index.ts`뿐이다.
 
 ### 7.2 저장 구조
 
-Lean 파일은 프로젝트의 `.lean-agent/` 아래에 Lake 프로젝트로 둔다. Plan이나 Code 모드에 처음 들어올 때 만든다.
+Lean 파일은 프로젝트의 `.lean-agent/` 아래에 Lake 프로젝트로 둔다. spec이나 build 모드에 처음 들어올 때 만든다.
 
 ```
 .lean-agent/
@@ -486,22 +486,22 @@ Lean 파일은 프로젝트의 `.lean-agent/` 아래에 Lake 프로젝트로 둔
 검증은 다음을 차례로 한다. 하나라도 실패하면 검증 실패다.
 
 1. **파일 규칙**: 파일 내용을 읽어 4.2절의 규칙을 확인한다. 허용되지 않은 `import`, `Workspace.lean`과 `Application.lean`의 `axiom`·`sorry`, `Verification.lean`의 theorem 꼴을 본다.
-2. **잠긴 파일**: Code 모드에 들어올 때 `Specification.lean`과 `Verification.lean`의 해시를 남기고, 달라졌으면 실패로 본다.
-3. **빌드**: `lake build`를 실행한다. Plan 모드에서는 `Application.lean`을 빼고 빌드한다.
+2. **잠긴 파일**: build 모드에 들어올 때 `Specification.lean`과 `Verification.lean`의 해시를 남기고, 달라졌으면 실패로 본다.
+3. **빌드**: `lake build`를 실행한다. spec 모드에서는 `Application.lean`을 빼고 빌드한다.
 4. **공리 검사**: 목표마다 `#print axioms`를 실행한다. Lean의 표준 공리 3개와 `Specification.lean`에 선언한 공리만 허용한다.
 
 검증은 세 경우에 실행한다. 모델이 `lean_verify` 도구를 부를 때, 사용자가 `/verify`를 입력할 때, 모델이 답을 마칠 때다.
 
 | 모드 | 답을 마쳤을 때 검증에 실패하면 |
 |---|---|
-| Plan | 실패 내용을 알리고 멈춘다 |
-| Code | 실패 로그를 모델에게 돌려주고 다시 시도하게 한다. 5번을 넘으면 멈추고 보고한다 |
+| spec | 실패 내용을 알리고 멈춘다 |
+| build | 실패 로그를 모델에게 돌려주고 다시 시도하게 한다. 5번을 넘으면 멈추고 보고한다 |
 
 Lean 파일을 빌드하면 그 안의 코드가 실행될 수 있으므로, `lake`는 샌드박스 안에서 돌린다. 빌드 산출물 폴더에만 쓸 수 있고 네트워크는 막는다.
 
 ### 7.4 실제 코드와의 비교
 
-Code 모드에서 검증을 통과하면 `compare.json`의 연결마다 비교한다.
+build 모드에서 검증을 통과하면 `compare.json`의 연결마다 비교한다.
 
 ```json
 [{ "name": "locked",
@@ -519,7 +519,7 @@ Code 모드에서 검증을 통과하면 `compare.json`의 연결마다 비교�
 
 ### 7.5 수정 범위
 
-| 대상 | Plan | Code |
+| 대상 | spec | build |
 |---|---|---|
 | `Specification.lean`, `Verification.lean` | 가능 | 잠김 |
 | `Workspace.lean` | 가능 | 가능 |
@@ -528,17 +528,17 @@ Code 모드에서 검증을 통과하면 `compare.json`의 연결마다 비교�
 
 - `write`와 `edit` 도구는 경로를 보고 막는다.
 - `bash`는 같은 범위를 샌드박스의 쓰기 정책으로 건다. 네트워크는 막고, 꼭 필요하면 사용자 승인을 받아 연다.
-- 샌드박스가 없는 운영체제에서는 Plan 모드에서 읽기 전용 명령만 허용한다.
-- Manual 모드에서는 아무것도 막지 않는다.
+- 샌드박스가 없는 운영체제에서는 spec 모드에서 읽기 전용 명령만 허용한다.
+- off 모드에서는 아무것도 막지 않는다.
 
 ### 7.6 모델에 주는 것
 
-Plan과 Code 모드에서는 사용자의 메시지마다 시스템 프롬프트에 두 가지를 붙인다. 모드별 지침과 네 파일의 현재 내용이다. 대화 기록은 줄이지 않는다.
+spec과 build 모드에서는 사용자의 메시지마다 시스템 프롬프트에 두 가지를 붙인다. 모드별 지침과 네 파일의 현재 내용이다. 대화 기록은 줄이지 않는다.
 
 ### 7.7 사용자 화면
 
-- **상태 줄**: `[Plan] 목표 3 · 검증 통과 · Shift+Tab으로 전환`처럼 모드와 마지막 검증 결과를 보여 준다.
-- **Shift+Tab**: Manual → Plan → Code 순으로 바꾼다. pi의 thinking level 전환은 이 키로 할 수 없게 된다.
+- **상태 줄**: `[spec] 목표 3 · 검증 통과`처럼 모드와 마지막 검증 결과를 보여 준다. 모드 이름은 off가 회색, spec이 파랑, build가 노랑 계열이고, 검증에 실패하면 결과를 빨강으로 쓴다. 정확한 색은 pi 테마를 따른다.
+- **Shift+Tab**: off → spec → build 순으로 바꾼다. pi의 thinking level 전환은 이 키로 할 수 없게 된다.
 - **`/verify`**: 지금 모드의 검증을 실행하고 결과를 보여 준다.
 
 ## 8. 평가

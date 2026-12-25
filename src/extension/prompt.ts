@@ -1,4 +1,4 @@
-// 모델에 주는 지침. Manual 모드에서는 아무것도 붙이지 않는다.
+// 모델에 주는 지침. off 모드에서는 아무것도 붙이지 않는다.
 import { FILES, type Mode, type Project } from "../project.ts";
 
 const COMMON = `
@@ -26,20 +26,20 @@ const COMMON = `
 - 모드는 사용자가 Shift+Tab으로만 바꾼다. 너는 바꿀 수 없다.
 - 사용자에게는 쉬운 말로 설명한다. 검증에 실패하면 어디서 왜 실패했는지 풀어서 알린다.`;
 
-const PLAN = `
+const SPEC = `
 
-## 지금은 Plan 모드
+## 지금은 spec 모드
 - 고칠 수 있는 파일: Specification.lean, Verification.lean, Workspace.lean. 실제 코드와 Application.lean은 고칠 수 없다.
 - 사용자의 말에서 기본 사항은 Specification.lean에, 목표와 제약은 Verification.lean에 옮긴다. 사용자가 말하지 않은 목표를 만들어 넣지 않는다.
 - Specification.lean이나 Verification.lean을 고쳤으면 무엇을 어떻게 고쳤는지 사용자에게 알린다.
 - 목표를 적으면 Workspace.lean에서 증명을 시도한다. 검증이 실패한 채로 대화를 이어 가도 된다.
 - 증명이 안 되는 이유가 규칙과 목표의 충돌이면(반례가 있으면) 스스로 한쪽을 고르지 말고, 무엇이 충돌하는지 설명하고 사용자에게 묻는다.
 - 경계값의 앞뒤, 역할·상태의 모든 종류처럼 규칙이 정하지 않은 경우를 찾으면 묻는다.
-- 사용자가 개발을 요청하면 Shift+Tab으로 Code 모드로 바꿔 달라고 안내한다.`;
+- 사용자가 개발을 요청하면 Shift+Tab으로 build 모드로 바꿔 달라고 안내한다.`;
 
-const CODE = `
+const BUILD = `
 
-## 지금은 Code 모드
+## 지금은 build 모드
 - 고칠 수 있는 파일: Workspace.lean, Application.lean, 실제 코드. Specification.lean과 Verification.lean은 잠겨 있다.
 - 순서:
   1. Workspace.lean에서 남은 목표를 증명한다. 목표가 모두 증명돼야 실제 코드를 고칠 수 있다.
@@ -57,17 +57,17 @@ const CODE = `
   \`\`\`
   params의 type은 nat, int, bool, enum, string이다. command는 표준 입력의 한 줄(인자를 탭으로 구분)마다 결과 한 줄을 출력하는 명령이고, 출력은 Lean의 표기에 맞춘다(true/false, 숫자, 열거형은 이름). 비교용 코드는 \`.lean-agent/compare/\` 아래에 쓴다.
 - 검증에 실패하면 프로그램이 로그를 돌려준다. 최대 5번까지 다시 시도한다.
-- 증명을 통과시키려고 규칙이나 목표를 바꿀 수 없다. 규칙이나 목표가 틀렸다고 판단되면 멈추고, 이유를 설명한 뒤 사용자에게 Plan 모드로 돌아가 달라고 한다.
+- 증명을 통과시키려고 규칙이나 목표를 바꿀 수 없다. 규칙이나 목표가 틀렸다고 판단되면 멈추고, 이유를 설명한 뒤 사용자에게 spec 모드로 돌아가 달라고 한다.
 - "증명됨"은 Lean 파일에만 쓴다. 실제 코드에는 "14개 입력에서 일치"처럼 확인한 범위를 쓴다.`;
 
 const MAX_FILE = 20_000;
 
 export function systemRules(mode: Mode, project: Project): string {
-	if (mode === "manual") return "";
+	if (mode === "off") return "";
 	const files = FILES.map((f) => {
 		const text = project.read(f);
 		const body = text.length > MAX_FILE ? `-- ${text.length}자라 생략했다. read 도구로 읽는다.` : text.trimEnd();
 		return `### .lean-agent/${f}.lean\n\`\`\`lean\n${body}\n\`\`\``;
 	}).join("\n\n");
-	return `${COMMON}${mode === "plan" ? PLAN : CODE}\n\n## 지금의 Lean 파일\n\n${files}\n`;
+	return `${COMMON}${mode === "spec" ? SPEC : BUILD}\n\n## 지금의 Lean 파일\n\n${files}\n`;
 }

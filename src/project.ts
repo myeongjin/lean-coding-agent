@@ -8,13 +8,13 @@ import { run, type SandboxPolicy, scratchDir } from "./sandbox.ts";
 
 export const FILES = ["Specification", "Workspace", "Verification", "Application"] as const;
 export type LeanFile = (typeof FILES)[number];
-export type Mode = "manual" | "plan" | "code";
+export type Mode = "off" | "spec" | "build";
 
 /** 모드마다 고칠 수 있는 Lean 파일 */
 export const EDITABLE: Record<Mode, LeanFile[]> = {
-	manual: [],
-	plan: ["Specification", "Verification", "Workspace"],
-	code: ["Workspace", "Application"],
+	off: [],
+	spec: ["Specification", "Verification", "Workspace"],
+	build: ["Workspace", "Application"],
 };
 
 /** 파일마다 import할 수 있는 파일 */
@@ -25,10 +25,10 @@ const IMPORTS: Record<LeanFile, LeanFile[]> = {
 	Application: ["Specification", "Verification"],
 };
 
-/** 모드마다 빌드하는 파일. Plan에서는 Application을 보지 않는다 */
-const TARGETS: Record<"plan" | "code", LeanFile[]> = {
-	plan: ["Specification", "Workspace", "Verification"],
-	code: ["Specification", "Workspace", "Verification", "Application"],
+/** 모드마다 빌드하는 파일. spec에서는 Application을 보지 않는다 */
+const TARGETS: Record<"spec" | "build", LeanFile[]> = {
+	spec: ["Specification", "Workspace", "Verification"],
+	build: ["Specification", "Workspace", "Verification", "Application"],
 };
 
 const STANDARD_AXIOMS = ["propext", "Quot.sound", "Classical.choice"];
@@ -95,7 +95,7 @@ export function parseBuild(output: string): Map<string, string[]> {
 			current = byFile.get(m[2]) ?? [];
 			byFile.set(m[2], current);
 			current.push(line);
-		} else if (/^(trace:|info:|[✖ℹ✔⚠]|Some required targets|- |error: build failed|Build completed)/.test(line)) current = undefined;
+		} else if (/^(trace:|info:|[✖ℹ✔⚠]|Some required targets|- |error: build failed|build completed)/.test(line)) current = undefined;
 		else if (current && line.trim()) current.push(line);
 	}
 	return byFile;
@@ -181,13 +181,13 @@ export class Project {
 
 	/**
 	 * 규칙 검사, 빌드, 공리 검사를 한다.
-	 * locked는 Code 모드에 들어올 때의 Specification·Verification 지문이다.
+	 * locked는 build 모드에 들어올 때의 Specification·Verification 지문이다.
 	 */
-	async verify(kind: "plan" | "code", locked?: string): Promise<VerifyResult> {
+	async verify(kind: "spec" | "build", locked?: string): Promise<VerifyResult> {
 		const goals = parseGoals(this.read("Verification")).goals.map((g) => g.name);
 		const checks: Check[] = this.rules();
 		if (locked && this.fingerprint(["Specification", "Verification"]) !== locked)
-			checks.push({ title: "잠긴 파일", ok: false, log: ["Code 모드에서 Specification.lean이나 Verification.lean이 바뀌었습니다. 되돌리세요. 규칙이나 목표를 바꾸려면 사용자가 Plan 모드로 돌아가야 합니다."] });
+			checks.push({ title: "잠긴 파일", ok: false, log: ["build 모드에서 Specification.lean이나 Verification.lean이 바뀌었습니다. 되돌리세요. 규칙이나 목표를 바꾸려면 사용자가 spec 모드로 돌아가야 합니다."] });
 
 		const targets = TARGETS[kind];
 		const build = await this.lake(["build", ...targets]);

@@ -30,21 +30,21 @@ export function inside(root: string, path: string): boolean {
 
 /** write·edit 도구로 이 경로를 고칠 수 없으면 이유를 돌려준다. verified는 목표가 모두 증명됐는지 */
 export function blockedWrite(root: string, mode: Mode, verified: boolean, path: string): string | undefined {
-	if (mode === "manual") return undefined;
+	if (mode === "off") return undefined;
 	const la = join(root, ".lean-agent");
 	if (inside(la, path)) {
 		const rel = relative(canon(la), canon(path));
 		const file = FILES.find((f) => rel === `${f}.lean`);
 		if (file) {
 			if (EDITABLE[mode].includes(file)) return undefined;
-			return mode === "plan"
-				? `Plan 모드에서는 ${file}.lean을 고칠 수 없습니다. ${EDITABLE.plan.map((f) => `${f}.lean`).join(", ")}만 고칠 수 있습니다.`
-				: `Code 모드에서는 ${file}.lean이 잠겨 있습니다. 규칙이나 목표가 틀렸다면 멈추고, 사용자에게 Plan 모드로 돌아가 달라고 하세요.`;
+			return mode === "spec"
+				? `spec 모드에서는 ${file}.lean을 고칠 수 없습니다. ${EDITABLE.spec.map((f) => `${f}.lean`).join(", ")}만 고칠 수 있습니다.`
+				: `build 모드에서는 ${file}.lean이 잠겨 있습니다. 규칙이나 목표가 틀렸다면 멈추고, 사용자에게 spec 모드로 돌아가 달라고 하세요.`;
 		}
-		if (mode === "code" && (rel === "compare.json" || rel.startsWith(`compare${sep}`))) return undefined;
-		return ".lean-agent/ 안에서는 정해진 Lean 파일만 고칠 수 있습니다 (Code 모드에서는 compare.json과 compare/ 아래도 가능).";
+		if (mode === "build" && (rel === "compare.json" || rel.startsWith(`compare${sep}`))) return undefined;
+		return ".lean-agent/ 안에서는 정해진 Lean 파일만 고칠 수 있습니다 (build 모드에서는 compare.json과 compare/ 아래도 가능).";
 	}
-	if (mode === "plan") return "Plan 모드에서는 실제 코드를 고치지 않습니다. 사용자가 Shift+Tab으로 Code 모드로 바꿔야 합니다.";
+	if (mode === "spec") return "spec 모드에서는 실제 코드를 고치지 않습니다. 사용자가 Shift+Tab으로 build 모드로 바꿔야 합니다.";
 	if (!verified) return "실제 코드는 Verification.lean의 목표가 모두 증명된 뒤에만 고칠 수 있습니다. Workspace.lean에서 증명을 먼저 마치세요.";
 	return undefined;
 }
@@ -56,13 +56,13 @@ const BUILD_DIRS = ["target", "build", "dist", ".lake", "node_modules", "__pycac
 const CACHE_DIRS = [".cargo", ".npm", ".cache", ".rustup", "Library/Caches", ".gradle", ".m2", "go/pkg"];
 
 /** bash의 쓰기 범위. blockedWrite와 같은 규칙을 폴더 단위로 건다 */
-export function policyFor(root: string, mode: "plan" | "code", verified: boolean, opts: { network?: boolean } = {}): SandboxPolicy {
+export function policyFor(root: string, mode: "spec" | "build", verified: boolean, opts: { network?: boolean } = {}): SandboxPolicy {
 	const la = join(root, ".lean-agent");
 	const lean = (f: LeanFile) => join(la, `${f}.lean`);
 	const config = [join(la, "lakefile.toml"), join(la, "lean-toolchain")];
 	const base = [scratchDir(), tmpdir(), "/private/tmp", ...CACHE_DIRS.map((d) => join(homedir(), d))];
 	const locked = FILES.filter((f) => !EDITABLE[mode].includes(f)).map(lean);
-	if (mode === "code" && verified) return { write: [root, ...base], finalDeny: [...locked, ...config], network: opts.network };
+	if (mode === "build" && verified) return { write: [root, ...base], finalDeny: [...locked, ...config], network: opts.network };
 	// 프로젝트가 임시 폴더 아래에 있어도 소스는 못 쓰게, 작업 폴더를 막고 필요한 곳만 다시 연다
 	return { write: base, denyWrite: [root], allowWrite: [...BUILD_DIRS.map((d) => join(root, d)), la], finalDeny: [...locked, ...config], network: opts.network };
 }
